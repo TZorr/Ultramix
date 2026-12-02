@@ -66,6 +66,9 @@ struct TimelinePanel: View {
     @State private var wheel = WheelState()
     @FocusState private var focused: Bool
     @Environment(\.accent) private var accent
+    @AppStorage(TimelineLook.clipFillKey) private var clipFill = TimelineLook.standard.clipFill
+    @AppStorage(TimelineLook.gridStrengthKey) private var gridStrength = TimelineLook.standard.gridStrength
+    @AppStorage(TimelineLook.laneTintKey) private var laneTint = TimelineLook.standard.laneTint
 
     /// Wide enough for the lane's name, M/S and its two knobs side by side -
     /// under each other they would need twice the lowest lane height.
@@ -131,7 +134,10 @@ struct TimelinePanel: View {
                                                                      : TimelineLayout.tempoOpenHeight)
                 let snapshot = TimelineSnapshot(session: session, library: library, tool: tool, draft: draft,
                                                 selection: automationSelection, marquee: marquee,
-                                                accent: accent, draftMark: draftMark)
+                                                accent: accent,
+                                                look: TimelineLook(clipFill: clipFill, gridStrength: gridStrength,
+                                                                   laneTint: laneTint),
+                                                draftMark: draftMark)
                 ScrollView(.horizontal) {
                     Color.clear
                         .frame(width: TimelineLayout.contentWidth(endBeat: session.endBeat, pixelsPerBeat: pixelsPerBeat,

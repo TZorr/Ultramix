@@ -35,7 +35,8 @@ unless you ask it to.
   BPM, and the output level in dBFS and LUFS-S. The tool, the Move mode,
   Follow Playhead and zoom sit in a bar right above the ruler; a status line
   runs along the bottom. Library and inspector can each be put away, and
-  Settings › Appearance can draw the window without transparency. A
+  Settings › Appearance can draw the window without transparency, and sets
+  how solid the timeline's clips, grid lines and lane tint are. A
   double-click on the title bar fills the screen between menu bar and Dock,
   as System Settings › Desktop & Dock says.
 - **Library** — import files or whole folders (MP3, AAC/M4A, WAV, AIFF,

@@ -89,6 +89,8 @@ struct TimelineSnapshot {
     /// The accent colour to draw with - a Canvas cannot read the
     /// environment, so it is carried in here (see AppAccent).
     var accent: Color
+    /// Clip fill, grid and lane tint as set in Settings, for the same reason.
+    var look: TimelineLook
     /// Each lane's colour, from the mix - worked out once here, since the
     /// Canvas cannot reach the session.
     var laneColors: [Color]
@@ -100,10 +102,11 @@ struct TimelineSnapshot {
 
     init(session: MixSession, library: Library, tool: TimelineTool, draft: DraftGesture?,
          selection: AutomationSelection? = nil, marquee: CGRect? = nil, accent: Color = .accentColor,
-         draftMark: ClosedRange<Double>? = nil) {
+         look: TimelineLook = .standard, draftMark: ClosedRange<Double>? = nil) {
         self.selection = selection
         self.marquee = marquee
         self.accent = accent
+        self.look = look
         self.draftMark = draftMark
         selectedMark = session.selectedMark
         marks = session.document.placedMarks(session.grids)
@@ -162,12 +165,12 @@ enum TimelineDrawing {
 
     static func draw(_ context: inout GraphicsContext, size: CGSize, snapshot: TimelineSnapshot, layout: TimelineLayout) {
         background(&context, size, snapshot, layout)
-        grid(&context, size, layout)
+        grid(&context, size, snapshot.look, layout)
         ruler(&context, size, layout)
         transitionStrip(&context, size, snapshot, layout)
         tempoLane(&context, size, snapshot, layout)
         for clip in snapshot.clips {
-            self.clip(&context, clip, snapshot.laneColors[clip.lane], size, layout)
+            self.clip(&context, clip, snapshot.laneColors[clip.lane], snapshot.look, size, layout)
         }
         automation(&context, size, snapshot, layout)
         markSpan(&context, size, snapshot, layout)
@@ -185,7 +188,7 @@ enum TimelineDrawing {
         for lane in layout.laneOrder {
             let rect = layout.laneRect(lane)
             let audible = snapshot.laneMask & (1 << lane) != 0
-            context.fill(Path(rect), with: .color(audible ? snapshot.laneColors[lane].opacity(0.035) : Color.black.opacity(0.14)))
+            context.fill(Path(rect), with: .color(audible ? snapshot.laneColors[lane].opacity(snapshot.look.laneTint) : Color.black.opacity(0.14)))
             separators.move(to: CGPoint(x: 0, y: rect.minY))
             separators.addLine(to: CGPoint(x: size.width, y: rect.minY))
             bottom = max(bottom, rect.maxY)
@@ -214,7 +217,8 @@ enum TimelineDrawing {
         return first...last
     }
 
-    private static func grid(_ context: inout GraphicsContext, _ size: CGSize, _ layout: TimelineLayout) {
+    private static func grid(_ context: inout GraphicsContext, _ size: CGSize, _ look: TimelineLook,
+                             _ layout: TimelineLayout) {
         let barWidth = layout.pixelsPerBeat * 4
         let lineStep = barStep(barWidth: barWidth, minimum: 7)
         let strongStep = barStep(barWidth: barWidth, minimum: 56)
@@ -242,8 +246,8 @@ enum TimelineDrawing {
                 faint.addLine(to: CGPoint(x: x, y: size.height))
             }
         }
-        context.stroke(faint, with: .color(Color.primary.opacity(0.05)), lineWidth: 1)
-        context.stroke(strong, with: .color(Color.primary.opacity(0.13)), lineWidth: 1)
+        context.stroke(faint, with: .color(Color.primary.opacity(0.05 * look.gridStrength)), lineWidth: 1)
+        context.stroke(strong, with: .color(Color.primary.opacity(0.13 * look.gridStrength)), lineWidth: 1)
     }
 
     private static func ruler(_ context: inout GraphicsContext, _ size: CGSize, _ layout: TimelineLayout) {
@@ -449,7 +453,7 @@ enum TimelineDrawing {
     // MARK: - Clips
 
     private static func clip(_ context: inout GraphicsContext, _ clip: ClipDrawItem, _ laneColor: Color,
-                             _ size: CGSize, _ layout: TimelineLayout) {
+                             _ look: TimelineLook, _ size: CGSize, _ layout: TimelineLayout) {
         let rect = layout.rect(for: clip.geometry, lane: clip.lane)
         guard rect.maxX > -4, rect.minX < size.width + 4, rect.width > 0.5 else { return }
         let color = clip.outOfRange ? Color.red : laneColor
@@ -458,7 +462,7 @@ enum TimelineDrawing {
         var inner = context
         inner.clip(to: shape)
         if clip.muted { inner.opacity = 0.35 }
-        inner.fill(shape, with: .color(color.opacity(0.5)))
+        inner.fill(shape, with: .color(color.opacity(look.clipFill)))
         // The clip's own row: the whole clip, or its top row when expanded.
         let own = layout.rowRect(clip.lane, part: nil)
         let top = rect.minY, bottom = clip.expanded ? own.maxY : rect.maxY

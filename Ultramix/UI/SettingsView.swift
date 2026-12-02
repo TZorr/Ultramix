@@ -24,6 +24,9 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance: AppAppearance = .dark
     @AppStorage("accentColor") private var accentHex = AppAccent.system
     @AppStorage(WindowSurface.opaqueKey) private var opaqueWindow = false
+    @AppStorage(TimelineLook.clipFillKey) private var clipFill = TimelineLook.standard.clipFill
+    @AppStorage(TimelineLook.gridStrengthKey) private var gridStrength = TimelineLook.standard.gridStrength
+    @AppStorage(TimelineLook.laneTintKey) private var laneTint = TimelineLook.standard.laneTint
     @AppStorage(LoudnessTarget.enabledKey) private var targetEnabled = false
     @AppStorage(LoudnessTarget.lufsKey) private var targetLUFS = LoudnessTarget.defaultLUFS
     @AppStorage(BeatAlgorithm.storageKey) private var beatAlgorithm: BeatAlgorithm = BeatAlgorithm.fallback
@@ -101,6 +104,22 @@ struct SettingsView: View {
                 set: { targetLUFS = LoudnessTarget.clamped(($0 * 10).rounded() / 10) })
     }
 
+    /// One of the timeline's sliders, with its value beside it.
+    private func lookSlider(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double>,
+                            decimals: Int = 0) -> some View {
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                Slider(value: value, in: range) { Text(title) }
+                    .labelsHidden()
+                    .frame(width: 180)
+                Text(String(format: "%.\(decimals)f %%", value.wrappedValue * 100))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .frame(width: 52, alignment: .trailing)
+            }
+        }
+    }
+
     var body: some View {
         Form {
             Section("Appearance") {
@@ -129,6 +148,24 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+
+                lookSlider("Clip Fill", $clipFill, in: TimelineLook.clipFillRange)
+                lookSlider("Grid Strength", $gridStrength, in: TimelineLook.gridStrengthRange)
+                lookSlider("Lane Tint", $laneTint, in: TimelineLook.laneTintRange, decimals: 1)
+                HStack {
+                    Text("How solid the timeline draws its clips, grid lines and lanes.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Default") {
+                        clipFill = TimelineLook.standard.clipFill
+                        gridStrength = TimelineLook.standard.gridStrength
+                        laneTint = TimelineLook.standard.laneTint
+                    }
+                    .disabled(TimelineLook(clipFill: clipFill, gridStrength: gridStrength, laneTint: laneTint) == .standard)
+                    .help("Clip Fill, Grid Strength and Lane Tint as they come")
+                }
             }
 
             Section("Beat Detection") {
