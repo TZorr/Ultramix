@@ -960,7 +960,7 @@ section("lane colour: hex, defaults, contrast") {
     var doc = MixDocument(laneCount: 3)
     doc.setLaneColor(1, "FF0000")
     check(doc.lanes[1].color == "FF0000", "a chosen colour is stored")
-    doc.setLaneColor(1, "#c1ba6d")
+    doc.setLaneColor(1, "#c07600")
     check(doc.lanes[1].color == nil, "the lane's own colour is stored as none")
     doc.setLaneColor(0, "123456")
     doc.setLaneColor(0, nil)

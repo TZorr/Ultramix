@@ -503,13 +503,16 @@ enum TimelineDrawing {
         inner.draw(label.font(.system(size: 11, weight: .semibold)),
                    at: CGPoint(x: max(rect.minX, 0) + 6, y: rect.minY + 2), anchor: .topLeading)
 
+        stemBadges(&inner, clip, rect, size)
+
         context.stroke(shape, with: .color(clip.selected ? selection ?? color : color.opacity(0.55)),
                        lineWidth: clip.selected ? 2 : 1)
     }
 
     /// An expanded clip's stems, a row each under its own: the stem's
-    /// waveform at the song's scale, its name and level, the row picked on
-    /// it tinted - or, until the song is separated, how far that has got.
+    /// waveform at the song's scale, its name and level - grey, with an M,
+    /// when it is silent - the row picked on it tinted - or, until the song
+    /// is separated, how far that has got.
     private static func stemRows(_ context: inout GraphicsContext, _ clip: ClipDrawItem, _ rect: CGRect,
                                  _ color: Color, _ size: CGSize, _ layout: TimelineLayout) {
         var lines = Path()
@@ -519,22 +522,33 @@ enum TimelineDrawing {
             lines.move(to: CGPoint(x: rect.minX, y: row.minY))
             lines.addLine(to: CGPoint(x: rect.maxX, y: row.minY))
             let part = clip.parts[stem]
+            // A silent stem steps back to the timeline's ground and loses the
+            // lane's colour; paler alone was easily missed.
+            if part.muted {
+                context.fill(Path(box), with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.65)))
+            }
             if clip.selectedPart == stem {
                 context.fill(Path(box), with: .color(color.opacity(0.18)))
             }
             var layer = context
-            if part.muted { layer.opacity = 0.35 }
+            if part.muted { layer.opacity = 0.45 }
             if let waves = clip.stemWaveforms {
                 let waveBox = box.insetBy(dx: 0, dy: 2)
                 for segment in clip.segments {
-                    waveform(&layer, segment, waves[stem.rawValue], clip, waveBox, color, size, layout)
+                    waveform(&layer, segment, waves[stem.rawValue], clip, waveBox, part.muted ? .gray : color, size, layout)
                 }
             }
             var label = stem.name.capitalized
-            if part.muted { label += " · Muted" } else if part.gainDB != 0 { label += String(format: " · %+.0f dB", part.gainDB) }
+            if !part.muted, part.gainDB != 0 { label += String(format: " · %+.0f dB", part.gainDB) }
             if box.height >= 14 {
-                context.draw(Text(label).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary),
-                             at: CGPoint(x: max(rect.minX, 0) + 6, y: box.minY + 1), anchor: .topLeading)
+                var origin = CGPoint(x: max(rect.minX, 0) + 6, y: box.minY + 1)
+                if part.muted {
+                    let badge = CGRect(x: origin.x - 1, y: box.minY + 3, width: 13, height: 12)
+                    stemBadge(&context, "M", badge, silent: true, struck: false)
+                    origin = CGPoint(x: badge.maxX + 4, y: badge.minY)
+                }
+                context.draw(Text(label).strikethrough(part.muted).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary),
+                             at: origin, anchor: .topLeading)
             }
         }
         context.stroke(lines, with: .color(color.opacity(0.35)), lineWidth: 0.5)
@@ -545,6 +559,27 @@ enum TimelineDrawing {
             ?? (clip.separated ? "Loading the stems…" : "Click to separate into stems")
         context.draw(Text(note).font(.system(size: 10)).foregroundStyle(.secondary),
                      at: CGPoint(x: max(rect.minX, 0) + 60, y: (first.minY + last.maxY) / 2), anchor: .leading)
+    }
+
+    /// D B V O under a folded clip's title while one of its stems is silent,
+    /// so which one it is shows without expanding the lane. Not before the
+    /// song is separated: until then all of it is heard.
+    private static func stemBadges(_ context: inout GraphicsContext, _ clip: ClipDrawItem, _ rect: CGRect, _ size: CGSize) {
+        guard !clip.expanded, clip.separated, Stem.allCases.contains(where: { clip.parts[$0].muted }) else { return }
+        var box = CGRect(x: max(rect.minX, 0) + 6, y: rect.minY + 18, width: 14, height: 13)
+        guard min(rect.maxX, size.width) - box.minX >= CGFloat(Stem.allCases.count) * 17 else { return }
+        for stem in Stem.allCases {
+            let silent = clip.parts[stem].muted
+            stemBadge(&context, String(stem.name.prefix(1)).uppercased(), box, silent: silent, struck: silent)
+            box.origin.x += 17
+        }
+    }
+
+    /// Yellow, as the mute buttons are, when silent.
+    private static func stemBadge(_ context: inout GraphicsContext, _ letter: String, _ box: CGRect, silent: Bool, struck: Bool) {
+        context.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(silent ? .yellow : .black.opacity(0.35)))
+        context.draw(Text(letter).strikethrough(struck).font(.system(size: 9, weight: .bold))
+            .foregroundStyle(silent ? Color.black : Color.white.opacity(0.85)), at: CGPoint(x: box.midX, y: box.midY))
     }
 
     private static func waveform(_ context: inout GraphicsContext, _ segment: ClipSegment, _ waveform: Waveform?,

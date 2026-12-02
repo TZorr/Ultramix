@@ -288,13 +288,20 @@ nonisolated struct LaneSettings: Codable, Sendable, Equatable {
     /// a mix looks the same wherever it is opened and a change is undoable.
     var color: String?
 
-    /// Each lane's own colour - blue-grey, olive, orange, sage, purple and
-    /// green, muted to sit together on the dark timeline - which is what a
-    /// mix that never chose one shows. Chosen by the user for the dark
-    /// appearance, Ultramix's own: all six are held to 3:1 there in the
-    /// harness (4:1 to 8.4:1). On the light background four of them fall
-    /// under 3:1 - olive is 2:1 - which is accepted, not corrected.
-    static let defaultColors = ["799CC3", "C1BA6D", "DF8B23", "88A38D", "A4679E", "528C62"]
+    /// Each lane's own colour - blue, orange, turquoise, yellow, violet and
+    /// green - which is what a mix that never chose one shows. Chosen by the
+    /// user for the dark appearance, Ultramix's own: all six are held to 3:1
+    /// there in the harness. On the light background some fall under 3:1,
+    /// which is accepted, not corrected.
+    ///
+    /// The order is part of it: songs mix between neighbouring lanes, so
+    /// neighbours are kept far apart in hue and lightness, for red-green
+    /// colour blindness too, and all six clear of the out-of-range red.
+    static let defaultColors = ["497CC3", "C07600", "4BCEC9", "DEB23B", "B893F2", "529C70"]
+
+    /// The lanes' own colours up to 1.7.0 - blue-grey, olive, orange, sage,
+    /// purple and green - still among the swatches to choose from.
+    static let mutedColors = ["799CC3", "C1BA6D", "DF8B23", "88A38D", "A4679E", "528C62"]
 
     /// A lane's own colour; the list repeats past its end.
     static func defaultColor(_ lane: Int) -> String {

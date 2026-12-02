@@ -69,7 +69,7 @@ struct TimelinePanel: View {
     @AppStorage(TimelineLook.clipFillKey) private var clipFill = TimelineLook.standard.clipFill
     @AppStorage(TimelineLook.gridStrengthKey) private var gridStrength = TimelineLook.standard.gridStrength
     @AppStorage(TimelineLook.laneTintKey) private var laneTint = TimelineLook.standard.laneTint
-    @AppStorage(ClipSelectionStyle.storageKey) private var selectionStyle: ClipSelectionStyle = .lane
+    @AppStorage(ClipSelectionStyle.storageKey) private var selectionStyle: ClipSelectionStyle = .standard
     @AppStorage(ClipSelectionStyle.colorKey) private var selectionHex = ""
 
     /// Wide enough for the lane's name, M/S and its two knobs side by side -
@@ -1337,7 +1337,8 @@ struct LaneColorButton: View {
     @State private var recorded = false
     @Environment(\.colorScheme) private var colorScheme
 
-    static let swatches = LaneSettings.defaultColors + ["E8484D", "2EC4C4", "8A8F98"]
+    /// A row each: the lanes' own colours, and the muted ones they had before.
+    static let swatches = [LaneSettings.defaultColors + ["E8484D", "2EC4C4", "8A8F98"], LaneSettings.mutedColors]
 
     private var name: String { LaneStyle.number(lane) }
     private var current: String { LaneStyle.hex(lane, session.document.lanes) }
@@ -1360,16 +1361,18 @@ struct LaneColorButton: View {
     private var popover: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Lane \(name) Colour").font(.headline)
-            HStack(spacing: 6) {
-                ForEach(Self.swatches, id: \.self) { hex in
-                    Button { choose(hex) } label: {
-                        Circle()
-                            .fill(LaneStyle.color(hex: hex))
-                            .frame(width: 18, height: 18)
-                            .overlay(Circle().stroke(Color.primary, lineWidth: hex == current ? 2 : 0).padding(-3))
+            ForEach(Self.swatches, id: \.self) { row in
+                HStack(spacing: 6) {
+                    ForEach(row, id: \.self) { hex in
+                        Button { choose(hex) } label: {
+                            Circle()
+                                .fill(LaneStyle.color(hex: hex))
+                                .frame(width: 18, height: 18)
+                                .overlay(Circle().stroke(Color.primary, lineWidth: hex == current ? 2 : 0).padding(-3))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Colour \(hex)")
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Colour \(hex)")
                 }
             }
             HStack {

@@ -27,7 +27,7 @@ struct SettingsView: View {
     @AppStorage(TimelineLook.clipFillKey) private var clipFill = TimelineLook.standard.clipFill
     @AppStorage(TimelineLook.gridStrengthKey) private var gridStrength = TimelineLook.standard.gridStrength
     @AppStorage(TimelineLook.laneTintKey) private var laneTint = TimelineLook.standard.laneTint
-    @AppStorage(ClipSelectionStyle.storageKey) private var selectionStyle: ClipSelectionStyle = .lane
+    @AppStorage(ClipSelectionStyle.storageKey) private var selectionStyle: ClipSelectionStyle = .standard
     @AppStorage(ClipSelectionStyle.colorKey) private var selectionHex = ""
     @AppStorage(LibraryText.storageKey) private var libraryText: LibraryText = .standard
     @AppStorage(LoudnessTarget.enabledKey) private var targetEnabled = false
@@ -190,7 +190,7 @@ struct SettingsView: View {
                         .fixedSize()
                     }
                 }
-                Text("The border of a selected clip: its lane's colour, the accent or one of your own.")
+                Text("The border of a selected clip: the accent, its lane's colour or one of your own.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -142,7 +142,8 @@ unless you ask it to.
   picked on a stem row, Gain and Mute (and **M**) work on that stem; the
   clip's own row works on the four together. Each stem row has its own **M**
   and **S** for every clip on the lane; solo works across the mix, as a
-  lane's does, so a stem soloed anywhere leaves only soloed stems heard.
+  lane's does, so a stem soloed anywhere leaves only soloed stems heard. A
+  silent stem's row turns grey, and a folded clip marks its silent stems.
   Where the clip sits, its length,
   tempo and key stay the clip's, so the stems always add up to the song. A
   song is separated only when you ask - a click in a clip's stem rows, or
