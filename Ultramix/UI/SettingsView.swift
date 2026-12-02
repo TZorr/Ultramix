@@ -27,6 +27,9 @@ struct SettingsView: View {
     @AppStorage(TimelineLook.clipFillKey) private var clipFill = TimelineLook.standard.clipFill
     @AppStorage(TimelineLook.gridStrengthKey) private var gridStrength = TimelineLook.standard.gridStrength
     @AppStorage(TimelineLook.laneTintKey) private var laneTint = TimelineLook.standard.laneTint
+    @AppStorage(ClipSelectionStyle.storageKey) private var selectionStyle: ClipSelectionStyle = .lane
+    @AppStorage(ClipSelectionStyle.colorKey) private var selectionHex = ""
+    @AppStorage(LibraryText.storageKey) private var libraryText: LibraryText = .standard
     @AppStorage(LoudnessTarget.enabledKey) private var targetEnabled = false
     @AppStorage(LoudnessTarget.lufsKey) private var targetLUFS = LoudnessTarget.defaultLUFS
     @AppStorage(BeatAlgorithm.storageKey) private var beatAlgorithm: BeatAlgorithm = BeatAlgorithm.fallback
@@ -104,6 +107,12 @@ struct SettingsView: View {
                 set: { targetLUFS = LoudnessTarget.clamped(($0 * 10).rounded() / 10) })
     }
 
+    /// The own colour of selected clips; the accent until one is picked.
+    private var selectionColor: Binding<Color> {
+        Binding(get: { AppAccent.color(selectionHex.isEmpty ? accentHex : selectionHex) },
+                set: { selectionHex = AppAccent.hex($0) })
+    }
+
     /// One of the timeline's sliders, with its value beside it.
     private func lookSlider(_ title: String, _ value: Binding<Double>, in range: ClosedRange<Double>,
                             decimals: Int = 0) -> some View {
@@ -166,6 +175,34 @@ struct SettingsView: View {
                     .disabled(TimelineLook(clipFill: clipFill, gridStrength: gridStrength, laneTint: laneTint) == .standard)
                     .help("Clip Fill, Grid Strength and Lane Tint as they come")
                 }
+
+                LabeledContent("Selected Clips") {
+                    HStack(spacing: 10) {
+                        if selectionStyle == .own {
+                            ColorPicker("Own Color", selection: selectionColor, supportsOpacity: false)
+                                .labelsHidden()
+                        }
+                        Picker("Selected Clips", selection: $selectionStyle) {
+                            ForEach(ClipSelectionStyle.allCases) { Text($0.title).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
+                    }
+                }
+                Text("The border of a selected clip: its lane's colour, the accent or one of your own.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Picker("Library Text", selection: $libraryText) {
+                    ForEach(LibraryText.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Text("Smaller: more songs in sight, and long titles in full more often.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Section("Beat Detection") {

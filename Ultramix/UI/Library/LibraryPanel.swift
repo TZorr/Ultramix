@@ -61,6 +61,7 @@ struct LibraryPanel: View {
     /// at every launch: a filter left on from yesterday hides tracks with
     /// nothing on screen to say why, apart from one small checkbox.
     @State private var bpmFilter = BPMFilter()
+    @AppStorage(LibraryText.storageKey) private var text: LibraryText = .standard
     @AppStorage("libraryBPMLower") private var storedLower = 122.0
     @AppStorage("libraryBPMUpper") private var storedUpper = 125.0
     @AppStorage("libraryBPMOctaves") private var storedOctaves = false
@@ -437,7 +438,8 @@ struct LibraryPanel: View {
                 // reuses none. Selection and column layout are bindings and
                 // survive. The tempo range filters the same rows, so it is part
                 // of the identity too.
-                .id(TableIdentity(source: source, search: search, bpm: bpmFilter))
+                .font(text.row)
+                .id(TableIdentity(source: source, search: search, bpm: bpmFilter, text: text))
                 .task {
                     if let stored = try? JSONDecoder().decode(TableColumnCustomization<LibraryRow>.self, from: storedColumns) {
                         columns = stored
@@ -498,7 +500,7 @@ struct LibraryPanel: View {
                     .simultaneousGesture(TapGesture().onEnded { listFocused = true })
                     // A fresh table for every list and search, for the same
                     // reason as the library's below.
-                    .id(AppleTableIdentity(source: source, search: search, bpm: bpmFilter))
+                    .id(AppleTableIdentity(source: source, search: search, bpm: bpmFilter, text: text))
                     // Its files are looked up before the rest of the library's.
                     .onChange(of: appleVisible.map(\.id), initial: true) { _, ids in music.prioritize(ids) }
                     .overlay {
@@ -723,12 +725,16 @@ private struct AppleTableIdentity: Hashable {
     let source: LibrarySource
     let search: String
     let bpm: BPMFilter
+    /// The rows' height is measured once, so a new text size is a new table.
+    let text: LibraryText
 }
 
 private struct TableIdentity: Hashable {
     let source: LibrarySource
     let search: String
     let bpm: BPMFilter
+    /// The rows' height is measured once, so a new text size is a new table.
+    let text: LibraryText
 }
 
 /// The tempo range filter: on or off, its two bounds, and in a second row,
@@ -832,6 +838,7 @@ private struct BPMBound: View {
 struct TrackCell: View {
     let track: Track
     let used: Bool
+    @AppStorage(LibraryText.storageKey) private var text: LibraryText = .standard
     @Environment(\.accent) private var accent
     @Environment(\.backgroundProminence) private var prominence
 
@@ -848,10 +855,10 @@ struct TrackCell: View {
                 .fill(dot)
                 .frame(width: 6, height: 6)
                 .help(used ? "In the mix" : "")
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: text.spacing) {
                 Text(track.title).lineLimit(1)
                 if let artist = track.artist {
-                    Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(artist).font(text.artist).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
         }

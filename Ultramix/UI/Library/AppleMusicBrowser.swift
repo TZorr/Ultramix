@@ -58,14 +58,15 @@ struct AppleMusicTable: View {
     /// Imported first where they are not in the library yet.
     let addToCrate: ([UInt64], UUID) -> Void
     let newCrate: ([UInt64]) -> Void
+    @AppStorage(LibraryText.storageKey) private var text: LibraryText = .standard
 
     var body: some View {
         Table(of: AppleMusicRow.self, selection: $selection, sortOrder: $sortOrder) {
             TableColumn("Track", value: \.song.title) { row in
-                VStack(alignment: .leading, spacing: 1) {
+                VStack(alignment: .leading, spacing: text.spacing) {
                     Text(row.song.title).lineLimit(1)
                     if let artist = row.song.artist {
-                        Text(artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(artist).font(text.artist).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
                 .opacity(row.song.block == nil ? 1 : 0.45)
@@ -108,6 +109,7 @@ struct AppleMusicTable: View {
                 }
             }
         }
+        .font(text.row)
         .contextMenu(forSelectionType: UInt64.self) { ids in
             Button(ids.count == 1 ? "Add to Library" : "Add \(ids.count) Songs to Library") {
                 importSongs(ordered(ids))

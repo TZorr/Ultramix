@@ -69,6 +69,8 @@ struct TimelinePanel: View {
     @AppStorage(TimelineLook.clipFillKey) private var clipFill = TimelineLook.standard.clipFill
     @AppStorage(TimelineLook.gridStrengthKey) private var gridStrength = TimelineLook.standard.gridStrength
     @AppStorage(TimelineLook.laneTintKey) private var laneTint = TimelineLook.standard.laneTint
+    @AppStorage(ClipSelectionStyle.storageKey) private var selectionStyle: ClipSelectionStyle = .lane
+    @AppStorage(ClipSelectionStyle.colorKey) private var selectionHex = ""
 
     /// Wide enough for the lane's name, M/S and its two knobs side by side -
     /// under each other they would need twice the lowest lane height.
@@ -137,6 +139,7 @@ struct TimelinePanel: View {
                                                 accent: accent,
                                                 look: TimelineLook(clipFill: clipFill, gridStrength: gridStrength,
                                                                    laneTint: laneTint),
+                                                clipSelection: selectionStyle.color(own: selectionHex, accent: accent),
                                                 draftMark: draftMark)
                 ScrollView(.horizontal) {
                     Color.clear

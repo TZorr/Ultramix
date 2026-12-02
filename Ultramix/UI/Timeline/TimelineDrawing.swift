@@ -91,6 +91,8 @@ struct TimelineSnapshot {
     var accent: Color
     /// Clip fill, grid and lane tint as set in Settings, for the same reason.
     var look: TimelineLook
+    /// What a selected clip's border is drawn in; nil is its lane's colour.
+    var clipSelection: Color?
     /// Each lane's colour, from the mix - worked out once here, since the
     /// Canvas cannot reach the session.
     var laneColors: [Color]
@@ -102,11 +104,13 @@ struct TimelineSnapshot {
 
     init(session: MixSession, library: Library, tool: TimelineTool, draft: DraftGesture?,
          selection: AutomationSelection? = nil, marquee: CGRect? = nil, accent: Color = .accentColor,
-         look: TimelineLook = .standard, draftMark: ClosedRange<Double>? = nil) {
+         look: TimelineLook = .standard, clipSelection: Color? = nil,
+         draftMark: ClosedRange<Double>? = nil) {
         self.selection = selection
         self.marquee = marquee
         self.accent = accent
         self.look = look
+        self.clipSelection = clipSelection
         self.draftMark = draftMark
         selectedMark = session.selectedMark
         marks = session.document.placedMarks(session.grids)
@@ -170,7 +174,7 @@ enum TimelineDrawing {
         transitionStrip(&context, size, snapshot, layout)
         tempoLane(&context, size, snapshot, layout)
         for clip in snapshot.clips {
-            self.clip(&context, clip, snapshot.laneColors[clip.lane], snapshot.look, size, layout)
+            self.clip(&context, clip, snapshot.laneColors[clip.lane], snapshot.look, snapshot.clipSelection, size, layout)
         }
         automation(&context, size, snapshot, layout)
         markSpan(&context, size, snapshot, layout)
@@ -453,7 +457,7 @@ enum TimelineDrawing {
     // MARK: - Clips
 
     private static func clip(_ context: inout GraphicsContext, _ clip: ClipDrawItem, _ laneColor: Color,
-                             _ look: TimelineLook, _ size: CGSize, _ layout: TimelineLayout) {
+                             _ look: TimelineLook, _ selection: Color?, _ size: CGSize, _ layout: TimelineLayout) {
         let rect = layout.rect(for: clip.geometry, lane: clip.lane)
         guard rect.maxX > -4, rect.minX < size.width + 4, rect.width > 0.5 else { return }
         let color = clip.outOfRange ? Color.red : laneColor
@@ -499,7 +503,8 @@ enum TimelineDrawing {
         inner.draw(label.font(.system(size: 11, weight: .semibold)),
                    at: CGPoint(x: max(rect.minX, 0) + 6, y: rect.minY + 2), anchor: .topLeading)
 
-        context.stroke(shape, with: .color(color.opacity(clip.selected ? 1 : 0.55)), lineWidth: clip.selected ? 2 : 1)
+        context.stroke(shape, with: .color(clip.selected ? selection ?? color : color.opacity(0.55)),
+                       lineWidth: clip.selected ? 2 : 1)
     }
 
     /// An expanded clip's stems, a row each under its own: the stem's
