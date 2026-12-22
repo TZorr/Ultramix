@@ -25,6 +25,8 @@ struct BPMField: View {
     /// Set beside the field. Without it - between a stepper's − and + -
     /// Return confirms, and the outline still says the draft is pending.
     var showsSet = true
+    /// In a box drawn around it - an inspector row - without one of its own.
+    var inBox = false
     let onCommit: (Double) -> Void
 
     @State private var draft = ""
@@ -41,12 +43,7 @@ struct BPMField: View {
         HStack(spacing: 4) {
             // Hidden label: in a Form the title would be drawn beside the
             // field, as a second "BPM" after the number.
-            TextField("BPM", text: $draft)
-                .labelsHidden()
-                .textFieldStyle(.roundedBorder)
-                .monospacedDigit()
-                .frame(width: width)
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(accent, lineWidth: 1.5).opacity(pending ? 0.9 : 0))
+            field
                 .onSubmit(commit)
                 .onExitCommand { draft = formatted }
                 .help(showsSet ? "Type a tempo, then Set or Return. Escape discards it."
@@ -68,6 +65,24 @@ struct BPMField: View {
             let untouched = draft == base
             base = formatted
             if untouched { draft = formatted }
+        }
+    }
+
+    @ViewBuilder
+    private var field: some View {
+        let field = TextField("BPM", text: $draft).labelsHidden().monospacedDigit()
+        let outline = RoundedRectangle(cornerRadius: inBox ? 8 : 5).stroke(accent, lineWidth: 1.5).opacity(pending ? 0.9 : 0)
+        if inBox {
+            field
+                .textFieldStyle(.plain)
+                .padding(.leading, 12)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(outline.padding(1))
+        } else {
+            field
+                .textFieldStyle(.roundedBorder)
+                .frame(width: width)
+                .overlay(outline)
         }
     }
 

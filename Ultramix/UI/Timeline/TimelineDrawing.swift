@@ -184,7 +184,7 @@ enum TimelineDrawing {
         transitionStrip(&context, size, snapshot, layout)
         tempoLane(&context, size, snapshot, layout)
         for clip in snapshot.clips {
-            self.clip(&context, clip, snapshot.laneColors[clip.lane], snapshot.look, snapshot.clipSelection, size, layout)
+            self.clip(&context, clip, snapshot.laneColors[clip.lane], snapshot.look, snapshot.clipSelection, (snapshot.tool.kind, snapshot.accent), size, layout)
         }
         automation(&context, size, snapshot, layout)
         markSpan(&context, size, snapshot, layout)
@@ -467,7 +467,8 @@ enum TimelineDrawing {
     // MARK: - Clips
 
     private static func clip(_ context: inout GraphicsContext, _ clip: ClipDrawItem, _ laneColor: Color,
-                             _ look: TimelineLook, _ selection: Color?, _ size: CGSize, _ layout: TimelineLayout) {
+                             _ look: TimelineLook, _ selection: Color?, _ active: ActiveKind,
+                             _ size: CGSize, _ layout: TimelineLayout) {
         let rect = layout.rect(for: clip.geometry, lane: clip.lane)
         guard rect.maxX > -4, rect.minX < size.width + 4, rect.width > 0.5 else { return }
         let color = clip.outOfRange ? Color.red : laneColor
@@ -484,7 +485,7 @@ enum TimelineDrawing {
         for segment in clip.segments {
             waveform(&inner, segment, clip.waveform, clip, waveRect, color, size, layout)
         }
-        if clip.expanded { stemRows(&inner, clip, rect, color, size, layout) }
+        if clip.expanded { stemRows(&inner, clip, rect, color, active, size, layout) }
         if clip.segments.count > 1 {
             var seams = Path()
             for segment in clip.segments.dropFirst() {
@@ -510,7 +511,7 @@ enum TimelineDrawing {
         // vanish into it.
         if clip.outOfRange { title = "⚠︎ " + title }
         let label = clip.locked ? Text("\(Image(systemName: "lock.fill")) \(title)") : Text(title)
-        let titleEnd = automationBadges(&inner, clip.drawnKinds(nil), left: max(rect.minX, 0) + 6,
+        let titleEnd = automationBadges(&inner, clip.drawnKinds(nil), active, left: max(rect.minX, 0) + 6,
                                         right: min(rect.maxX, size.width) - 4, top: rect.minY + 3)
         var titled = inner
         titled.clip(to: Path(CGRect(x: rect.minX, y: rect.minY, width: max(0, titleEnd - rect.minX), height: rect.height)))
@@ -528,7 +529,7 @@ enum TimelineDrawing {
     /// when it is silent - the row picked on it tinted - or, until the song
     /// is separated, how far that has got.
     private static func stemRows(_ context: inout GraphicsContext, _ clip: ClipDrawItem, _ rect: CGRect,
-                                 _ color: Color, _ size: CGSize, _ layout: TimelineLayout) {
+                                 _ color: Color, _ active: ActiveKind, _ size: CGSize, _ layout: TimelineLayout) {
         var lines = Path()
         for stem in Stem.allCases {
             let row = layout.rowRect(clip.lane, part: stem)
@@ -563,7 +564,7 @@ enum TimelineDrawing {
                 }
                 context.draw(Text(label).strikethrough(part.muted).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary),
                              at: origin, anchor: .topLeading)
-                automationBadges(&context, clip.drawnKinds(stem), left: origin.x + 40,
+                automationBadges(&context, clip.drawnKinds(stem), active, left: origin.x + 40,
                                  right: min(rect.maxX, size.width) - 4, top: box.minY + 2)
             }
         }
@@ -577,12 +578,18 @@ enum TimelineDrawing {
                      at: CGPoint(x: max(rect.minX, 0) + 60, y: (first.minY + last.maxY) / 2), anchor: .leading)
     }
 
+    /// The kind the tool in use draws, if it draws one, and the colour for it.
+    private typealias ActiveKind = (kind: AutomationKind?, accent: Color)
+
     /// VOL PAN LPF HPF at the right of a clip's title, or of a stem's row: the
     /// kinds of automation drawn there, in every tool, since each tool shows
     /// only its own curve. Where they do not fit, one dot says that there is
-    /// some. Returns where the title has to end.
+    /// some. The kind of the tool in use - `active` - stands on the accent
+    /// colour, as its button does: where there is something to edit with it
+    /// can be seen at a glance. Returns where the title has to end.
     @discardableResult
     private static func automationBadges(_ context: inout GraphicsContext, _ kinds: [AutomationKind],
+                                         _ active: ActiveKind,
                                          left: CGFloat, right: CGFloat, top: CGFloat) -> CGFloat {
         guard !kinds.isEmpty, right - left >= 6 else { return right }
         let (width, gap): (CGFloat, CGFloat) = (24, 3)
@@ -590,13 +597,14 @@ enum TimelineDrawing {
         guard right - left >= total + 24 else {
             let dot = CGRect(x: right - 7, y: top + 2, width: 7, height: 7)
             context.fill(Path(ellipseIn: dot), with: .color(.black.opacity(0.6)))
-            context.fill(Path(ellipseIn: dot.insetBy(dx: 1, dy: 1)), with: .color(.white))
+            context.fill(Path(ellipseIn: dot.insetBy(dx: 1, dy: 1)), with: .color(active.kind.map(kinds.contains) == true ? active.accent : .white))
             return dot.minX - 3
         }
         var box = CGRect(x: right - total, y: top, width: width, height: 12)
         for kind in kinds {
-            context.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(.black.opacity(0.6)))
-            context.draw(Text(kind.shortName).font(.system(size: 8.5, weight: .bold)).foregroundStyle(Color.white),
+            context.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(kind == active.kind ? active.accent : .black.opacity(0.6)))
+            context.draw(Text(kind.shortName).font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(kind == active.kind ? AppAccent.label(on: active.accent) : .white),
                          at: CGPoint(x: box.midX, y: box.midY))
             box.origin.x += width + gap
         }

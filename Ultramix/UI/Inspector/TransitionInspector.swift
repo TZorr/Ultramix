@@ -32,7 +32,12 @@ struct TransitionInspector: View {
     private func form(_ mark: PlacedMark, _ transition: Transition?) -> some View {
         InspectorColumn {
             header(mark, transition)
+                .padding(.bottom, 12)
             InspectorSection("Style", key: "style") {
+                let colors = laneColors(transition)
+                TransitionPreview(moves: moves(mark), outgoing: colors.outgoing, incoming: colors.incoming,
+                                  summary: description(mark))
+                    .padding(.bottom, 8)
                 Picker("Style", selection: Binding(
                     get: { StyleTag(mark.choice) },
                     set: { tag in choose(tag, mark) })) {
@@ -51,29 +56,32 @@ struct TransitionInspector: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
             }
             InspectorSection("Moves", key: "moves") {
                 moveGrid(mark, transition)
+                    .controlSize(.small)
+                    .font(.callout)
                     .disabled(mark.locked)
             }
             InspectorSection("Range", subtitle: Self.length(mark.end - mark.start), key: "range") {
                 Group {
-                    StepperRow(title: "Start",
-                               decreaseLabel: "Start a beat earlier", increaseLabel: "Start a beat later") { direction, coarse in
+                    InspectorStepper(title: "Start", value: Self.barBeat(mark.start),
+                                     decreaseLabel: "Start a beat earlier", increaseLabel: "Start a beat later") { direction, coarse in
                         move(mark, start: mark.start + step(direction, coarse), end: mark.end)
-                    } value: {
-                        StepperValue(text: Self.barBeat(mark.start), width: 64)
                     }
-                    StepperRow(title: "End", hint: "Step 1 beat · ⇧ 1 bar",
-                               decreaseLabel: "End a beat earlier", increaseLabel: "End a beat later") { direction, coarse in
+                    InspectorStepper(title: "End", value: Self.barBeat(mark.end),
+                                     decreaseLabel: "End a beat earlier", increaseLabel: "End a beat later") { direction, coarse in
                         move(mark, start: mark.start, end: mark.end + step(direction, coarse))
-                    } value: {
-                        StepperValue(text: Self.barBeat(mark.end), width: 64)
                     }
+                    Text("Step 1 beat · ⇧ 1 bar")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .disabled(mark.locked)
             }
-            Divider()
+            Divider().padding(.bottom, 12)
             Button("Delete Transition", role: .destructive) {
                 session.removeSelectedMark()
             }
@@ -86,11 +94,10 @@ struct TransitionInspector: View {
     private func header(_ mark: PlacedMark, _ transition: Transition?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text("Transition")
-                .font(.caption2.weight(.semibold))
-                .textCase(.uppercase)
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
             Text(mark.title)
-                .font(.headline)
+                .font(.system(size: 17, weight: .bold))
             if let transition {
                 Text("Lane \(LaneStyle.number(transition.outgoingLane)) → Lane \(LaneStyle.number(transition.incomingLane))")
                     .font(.callout)
@@ -109,6 +116,12 @@ struct TransitionInspector: View {
                     .padding(.top, 2)
             }
         }
+    }
+
+    private func laneColors(_ transition: Transition?) -> (outgoing: Color, incoming: Color) {
+        guard let transition else { return (Color(white: 0.45), Color(white: 0.6)) }
+        return (LaneStyle.color(transition.outgoingLane, session.document),
+                LaneStyle.color(transition.incomingLane, session.document))
     }
 
     /// One of the two records, with an arrow for out or in.

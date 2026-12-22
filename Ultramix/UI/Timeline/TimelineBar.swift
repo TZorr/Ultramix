@@ -18,15 +18,30 @@ struct TimelineBar: View {
     @Binding var drawStyle: DrawStyle
     @Binding var period: Double
 
+    @Environment(\.accent) private var accent
+
     static let height: CGFloat = 36
 
-    /// Full words where there is room; where the column is narrow - library
-    /// and inspector both open - "Move" goes, Follow Playhead becomes its
-    /// symbol and the zoom slider shorter, rather than every label being cut.
+    /// How much of the bar there is room for. Where the column is narrow -
+    /// library and inspector both open - "Move" goes, Follow Playhead becomes
+    /// its symbol and the zoom slider shorter; then the tools take the short
+    /// names the clips' labels have and the slider goes; then zoom, which the
+    /// wheel, a pinch and + − do too; at last the tools become a menu. What
+    /// stands in the bar is never cut off.
+    private enum Room: Int {
+        case menu, tight, narrow, compact, full
+
+        static func < (a: Room, b: Room) -> Bool { a.rawValue < b.rawValue }
+        static func > (a: Room, b: Room) -> Bool { b < a }
+    }
+
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            row(compact: false)
-            row(compact: true)
+            row(.full)
+            row(.compact)
+            row(.narrow)
+            row(.tight)
+            row(.menu)
         }
         .controlSize(.small)
         .padding(.horizontal, 12)
@@ -35,16 +50,54 @@ struct TimelineBar: View {
         .barSurface()
     }
 
-    private func row(compact: Bool) -> some View {
-        HStack(spacing: compact ? 8 : 12) {
-            Picker("Edit", selection: $tool) {
-                ForEach(TimelineTool.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .help("Edit clips, or draw volume, pan, low-pass or high-pass automation (Tab)")
+    /// Left how a drag works, in the middle what it edits, at the right the
+    /// view. The two sides take the same width, so the tools stand in the
+    /// middle, and stay there whichever is chosen.
+    private func row(_ room: Room) -> some View {
+        HStack(spacing: room == .full ? 12 : 8) {
+            drags(compact: room < .full)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            tools(room)
+            view(room)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+    }
 
+    /// In the accent colour while one draws automation, as the label of the
+    /// same kind on every clip is (TimelineDrawing.automationBadges).
+    @ViewBuilder
+    private func tools(_ room: Room) -> some View {
+        let picker = Picker("Edit", selection: $tool) {
+            ForEach(TimelineTool.allCases) { Text(room < .compact ? $0.kind?.shortName ?? $0.title : $0.title).tag($0) }
+        }
+        .tint(tool == .clips ? AppAccent.controlTint : accent)
+        .labelsHidden()
+        .fixedSize()
+        .help("Edit clips, or draw volume, pan, low-pass or high-pass automation (Tab)")
+        if room == .menu {
+            picker.pickerStyle(.menu)
+        } else {
+            picker.pickerStyle(.segmented)
+        }
+    }
+
+    /// Move first: it is always there, so nothing shifts when the drawing
+    /// choices come and go beside it.
+    private func drags(compact: Bool) -> some View {
+        HStack(spacing: compact ? 6 : 10) {
+            // For every clip, so it shows whatever is selected. "Move" and
+            // not "Snap": Off does not let a clip be dragged at all.
+            HStack(spacing: 6) {
+                if !compact {
+                    Text("Move").foregroundStyle(.secondary).fixedSize()
+                }
+                Picker("Move", selection: Binding(get: { session.moveMode }, set: { session.moveMode = $0 })) {
+                    ForEach(MoveMode.allCases) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
+                .fixedSize()
+            }
+            .help("What a dragged clip snaps to: Off does not move clips, Free any beat, Half every half bar, Full bar lines. ⌥← ⌥→ still move a beat.")
             if tool != .clips {
                 Picker("Draw", selection: $drawStyle) {
                     ForEach(DrawStyle.allCases) { Text($0.title).tag($0) }
@@ -63,27 +116,13 @@ struct TimelineBar: View {
                     .help("Length of one cycle of the movement")
                 }
             }
+        }
+    }
 
-            Divider().frame(height: 16)
-
-            // For every clip, so it shows whatever is selected. "Move" and
-            // not "Snap": Off does not let a clip be dragged at all.
-            HStack(spacing: 6) {
-                if !compact {
-                    Text("Move").foregroundStyle(.secondary).fixedSize()
-                }
-                Picker("Move", selection: Binding(get: { session.moveMode }, set: { session.moveMode = $0 })) {
-                    ForEach(MoveMode.allCases) { Text($0.title).tag($0) }
-                }
-                .labelsHidden()
-                .fixedSize()
-            }
-            .help("What a dragged clip snaps to: Off does not move clips, Free any beat, Half every half bar, Full bar lines. ⌥← ⌥→ still move a beat.")
-
-            Spacer(minLength: 8)
-
+    private func view(_ room: Room) -> some View {
+        HStack(spacing: room == .full ? 12 : 8) {
             Toggle(isOn: $follow) {
-                if compact {
+                if room < .full {
                     Image(systemName: "arrow.right.to.line")
                 } else {
                     Text("Follow Playhead").fixedSize()
@@ -93,23 +132,27 @@ struct TimelineBar: View {
             .help("Follow Playhead: keep the playhead in view while the mix plays")
             .accessibilityLabel("Follow Playhead")
 
-            HStack(spacing: 4) {
-                Button { pixelsPerBeat = TimelineZoom.zoomed(pixelsPerBeat, by: 1 / 1.5) } label: {
-                    Image(systemName: "minus")
+            if room > .tight {
+                HStack(spacing: 4) {
+                    Button { pixelsPerBeat = TimelineZoom.zoomed(pixelsPerBeat, by: 1 / 1.5) } label: {
+                        Image(systemName: "minus")
+                    }
+                    .accessibilityLabel("Zoom out")
+                    if room > .narrow {
+                        Slider(value: Binding(get: { log2(pixelsPerBeat) },
+                                              set: { pixelsPerBeat = pow(2, $0) }),
+                               in: log2(TimelineZoom.range.lowerBound)...log2(TimelineZoom.range.upperBound))
+                            .frame(width: room == .full ? 100 : 64)
+                            .accessibilityLabel("Zoom")
+                    }
+                    Button { pixelsPerBeat = TimelineZoom.zoomed(pixelsPerBeat, by: 1.5) } label: {
+                        Image(systemName: "plus")
+                    }
+                    .accessibilityLabel("Zoom in")
                 }
-                .accessibilityLabel("Zoom out")
-                Slider(value: Binding(get: { log2(pixelsPerBeat) },
-                                      set: { pixelsPerBeat = pow(2, $0) }),
-                       in: log2(TimelineZoom.range.lowerBound)...log2(TimelineZoom.range.upperBound))
-                    .frame(width: compact ? 64 : 100)
-                    .accessibilityLabel("Zoom")
-                Button { pixelsPerBeat = TimelineZoom.zoomed(pixelsPerBeat, by: 1.5) } label: {
-                    Image(systemName: "plus")
-                }
-                .accessibilityLabel("Zoom in")
+                .buttonStyle(.borderless)
+                .help("Zoom (+ / − on the timeline, the mouse wheel, or pinch)")
             }
-            .buttonStyle(.borderless)
-            .help("Zoom (+ / − on the timeline, the mouse wheel, or pinch)")
         }
     }
 

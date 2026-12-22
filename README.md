@@ -28,12 +28,12 @@ unless you ask it to.
 ## What it does
 
 - **The window** — the library as a sidebar on the left, then the inspector
-  for whatever is picked - a clip in sections (grid, tempo, level, key,
-  transition) or a transition bar - and the timeline beside it; View ›
+  for whatever is picked - a clip, with its transition and a picture of it on
+  top, then tempo, level, key and grid, or a transition bar - and the timeline beside it; View ›
   Inspector on the Left off moves the inspector to the right edge.
   The toolbar's middle holds the transport, one readout of bar, time and
-  BPM, and the output level in dBFS and LUFS-S. The tool, the Move mode,
-  Follow Playhead and zoom sit in a bar right above the ruler; a status line
+  BPM, and the output level in dBFS and LUFS-S. The Move mode, the
+  tool, Follow Playhead and zoom sit in a bar right above the ruler; a status line
   runs along the bottom. Library and inspector can each be put away, and
   Settings › Appearance can draw the window without transparency, and sets
   how solid the timeline's clips, grid lines and lane tint are, what marks a
@@ -173,7 +173,8 @@ unless you ask it to.
   records the lane knobs into the clip under the playhead while the mix
   plays (Touch). The volume shows as a line over every waveform, and small
   VOL, PAN, LPF and HPF labels on a clip or stem row name what is drawn
-  there, whichever tool is chosen. A right-click deletes one kind of it, all
+  there, whichever tool is chosen; the kind the tool edits is in the accent
+  colour. A right-click deletes one kind of it, all
   of it, or the transition.
 - **Shortcuts** — Settings › Shortcuts lists every action with its keys, one
   with ⌘ and one without; click a key and press another. Menus show the keys
