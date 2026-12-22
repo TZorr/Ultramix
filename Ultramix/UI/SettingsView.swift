@@ -249,7 +249,7 @@ struct SettingsView: View {
                     .fixedSize(horizontal: false, vertical: true)
 
                 Toggle("Show Apple Music in the library sidebar", isOn: $showAppleMusic)
-                Text("Off: the Music app's songs and playlists are not listed or read. Crates imported from them stay.")
+                Text("Off: the Music app's songs and playlists are not listed or read. Playlists imported from them stay.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

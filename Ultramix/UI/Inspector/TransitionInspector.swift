@@ -175,36 +175,36 @@ struct TransitionInspector: View {
         let current = moves(mark)
         let out = trackName(transition?.outgoing)
         let into = trackName(transition?.incoming)
-        return Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 5) {
-            GridRow {
-                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                Text("Out").help(out)
-                Text("In").help(into)
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                moveLabel("")
+                Text("Out").help(out).frame(maxWidth: .infinity, alignment: .leading)
+                Text("In").help(into).frame(maxWidth: .infinity, alignment: .leading)
             }
             .font(.caption)
             .foregroundStyle(.secondary)
-            GridRow {
+            HStack(spacing: 6) {
                 moveLabel("Volume")
                 movePicker("Volume out", help: out, value: current.outgoing.volume,
                            title: { $0.title(incoming: false) }, short: { $0.shortTitle(incoming: false) }) { v in update(mark) { $0.outgoing.volume = v } }
                 movePicker("Volume in", help: into, value: current.incoming.volume,
                            title: { $0.title(incoming: true) }, short: { $0.shortTitle(incoming: true) }) { v in update(mark) { $0.incoming.volume = v } }
             }
-            GridRow {
+            HStack(spacing: 6) {
                 moveLabel("LPF").help("Low-pass filter")
                 movePicker("Low-pass out", help: out, value: current.outgoing.lowPass,
                            title: { $0.title(incoming: false) }, short: { $0.shortTitle(incoming: false) }) { v in update(mark) { $0.outgoing.lowPass = v } }
                 movePicker("Low-pass in", help: into, value: current.incoming.lowPass,
                            title: { $0.title(incoming: true) }, short: { $0.shortTitle(incoming: true) }) { v in update(mark) { $0.incoming.lowPass = v } }
             }
-            GridRow {
+            HStack(spacing: 6) {
                 moveLabel("HPF").help("High-pass filter")
                 movePicker("High-pass out", help: out, value: current.outgoing.highPass,
                            title: { $0.title(incoming: false) }, short: { $0.shortTitle(incoming: false) }) { v in update(mark) { $0.outgoing.highPass = v } }
                 movePicker("High-pass in", help: into, value: current.incoming.highPass,
                            title: { $0.title(incoming: true) }, short: { $0.shortTitle(incoming: true) }) { v in update(mark) { $0.incoming.highPass = v } }
             }
-            GridRow {
+            HStack(spacing: 6) {
                 moveLabel("Pan")
                 movePicker("Pan out", help: out, value: current.outgoing.pan,
                            title: { $0.title }, short: { $0.shortTitle }) { v in update(mark) { $0.outgoing.pan = v } }
@@ -215,7 +215,7 @@ struct TransitionInspector: View {
     }
 
     private func moveLabel(_ title: String) -> some View {
-        Text(title).foregroundStyle(.secondary).fixedSize()
+        Text(title).foregroundStyle(.secondary).frame(width: 46, alignment: .leading)
     }
 
     private func movePicker<Move: CaseIterable & Hashable>(_ label: String, help: String, value: Move,

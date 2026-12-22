@@ -2,7 +2,8 @@
 //  Crates.swift
 //  Ultramix
 //
-//  Crates: the user's own lists of library tracks, kept in folders. A track
+//  Crates: the user's own lists of library tracks, kept in folders - shown
+//  as "playlists"; the code and the file keep the name from before 1.9. A track
 //  can be in any number of crates and stays one track in the library; a crate
 //  only names it. Removing a track from a crate leaves it in the library;
 //  removing it from the library takes it out of every crate.
@@ -131,7 +132,7 @@ nonisolated struct Crates: Codable, Sendable, Equatable {
             .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
 
-    /// "New Crate", or "New Crate 2" and on where that is taken in the folder.
+    /// "New Playlist", or "New Playlist 2" and on where that is taken in the folder.
     func freeName(_ base: String, in parent: UUID?) -> String {
         let taken = Set(items.filter { $0.parent == parent }.map { $0.name.lowercased() })
         guard taken.contains(base.lowercased()) else { return base }
@@ -160,7 +161,7 @@ nonisolated struct Crates: Codable, Sendable, Equatable {
         let parent = parent.flatMap { crate($0)?.isFolder == true ? $0 : nil }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let id = UUID()
-        items.append(Crate(id: id, name: trimmed.isEmpty ? freeName(folder ? "New Folder" : "New Crate", in: parent) : trimmed,
+        items.append(Crate(id: id, name: trimmed.isEmpty ? freeName(folder ? "New Folder" : "New Playlist", in: parent) : trimmed,
                            parent: parent, isFolder: folder, tracks: []))
         if !folder { add(tracks, to: id) }
         return id

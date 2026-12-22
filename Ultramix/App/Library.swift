@@ -935,7 +935,7 @@ final class Library {
         } catch {
             let aside = workspace.root.appendingPathComponent("Ultramix Crates (unreadable \(Int(Date().timeIntervalSince1970))).json")
             try? FileManager.default.moveItem(at: url, to: aside)
-            lastError = "The crates could not be read and were set aside as “\(aside.lastPathComponent)”: \(error.localizedDescription)"
+            lastError = "The playlists could not be read and were set aside as “\(aside.lastPathComponent)”: \(error.localizedDescription)"
         }
     }
 
@@ -944,7 +944,7 @@ final class Library {
             let data = try crates.data()
             try SafeWrite.replace(workspace.cratesFile) { try data.write(to: $0) }
         } catch {
-            lastError = "The crates could not be saved: \(error.localizedDescription)"
+            lastError = "The playlists could not be saved: \(error.localizedDescription)"
         }
     }
 

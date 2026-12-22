@@ -98,8 +98,10 @@ struct LibraryPanel: View {
     /// crate's order every time a crate is chosen.
     @State private var crateSort = Self.crateOrder
     private static let crateOrder = [KeyPathComparator(\LibraryRow.position)]
-    @State private var naming: CrateNaming?
-    @State private var nameDraft = ""
+    /// The playlist or folder whose name is being typed in the list.
+    @State private var renaming: UUID?
+    /// The folders open in the list.
+    @State private var openFolders: Set<UUID> = []
     /// A crate or folder with something in it, waiting to be confirmed
     /// before it is deleted.
     @State private var deleting: UUID?
@@ -252,36 +254,32 @@ struct LibraryPanel: View {
         return true
     }
 
-    private func startNaming(_ request: CrateNaming) {
-        nameDraft = request.initialName
-        naming = request
+    /// A new playlist or folder, there at once under a free name that is
+    /// then typed over in its row. The folders on the way to it open.
+    @discardableResult
+    private func create(folder: Bool, in parent: UUID?) -> UUID {
+        let id = library.editCrates { $0.add(name: "", folder: folder, in: parent) }
+        cratesExpanded = true
+        var outer = library.crates.crate(id)?.parent
+        while let next = outer, openFolders.insert(next).inserted { outer = library.crates.crate(next)?.parent }
+        renaming = id
+        return id
     }
 
-    /// A new crate at the top, of the tracks given once it is named.
+    /// Where the buttons above the list put a new one: into the folder
+    /// selected, beside the playlist selected, or at the top.
+    private var newItemParent: UUID? {
+        guard let id = source.crate, let crate = library.crates.crate(id) else { return nil }
+        return crate.isFolder ? id : crate.parent
+    }
+
+    /// A new playlist at the top, of the tracks given - as they are found:
+    /// songs from Apple Music are imported first.
     private func newCrate(_ tracks: @escaping () async -> [UUID]) {
-        startNaming(CrateNaming(kind: .new(folder: false, parent: nil, tracks: tracks), title: "New Crate",
-                                initialName: library.crates.freeName("New Crate", in: nil)))
-    }
-
-    private func commitNaming() {
-        guard let request = naming else { return }
-        naming = nil
-        switch request.kind {
-        case .new(let folder, let parent, let tracks):
-            // The crate at once; its tracks as they are found - songs from
-            // Apple Music are imported first.
-            let name = nameDraft
-            let crate = library.editCrates { $0.add(name: name, folder: folder, in: parent) }
-            cratesExpanded = true
-            if !folder {
-                Task {
-                    let ids = await tracks()
-                    library.editCrates { $0.add(ids, to: crate) }
-                }
-            }
-        case .rename(let id):
-            let name = nameDraft
-            library.editCrates { $0.rename(id, to: name) }
+        let crate = create(folder: false, in: nil)
+        Task {
+            let ids = await tracks()
+            library.editCrates { $0.add(ids, to: crate) }
         }
     }
 
@@ -299,14 +297,14 @@ struct LibraryPanel: View {
 
     private var deleteTitle: String {
         guard let id = deleting, let crate = library.crates.crate(id) else { return "" }
-        return crate.isFolder ? "Delete the folder “\(crate.name)”?" : "Delete the crate “\(crate.name)”?"
+        return crate.isFolder ? "Delete the folder “\(crate.name)”?" : "Delete the playlist “\(crate.name)”?"
     }
 
     private var deleteMessage: String {
         guard let id = deleting, let crate = library.crates.crate(id) else { return "" }
         if crate.isFolder {
             let inside = library.crates.descendants(of: id).count
-            return "Everything in it goes too - \(inside) crate\(inside == 1 ? "" : "s") and folder\(inside == 1 ? "" : "s"). The tracks stay in the library."
+            return "Everything in it goes too - \(inside) playlist\(inside == 1 ? "" : "s") and folder\(inside == 1 ? "" : "s"). The tracks stay in the library."
         }
         return "Its \(crate.tracks.count) track\(crate.tracks.count == 1 ? "" : "s") stay in the library."
     }
@@ -352,11 +350,13 @@ struct LibraryPanel: View {
                 .padding(.bottom, 8)
             Divider()
             let treeOpen = (appleExpanded && showAppleMusic) || (cratesExpanded && !library.crates.items.isEmpty)
+            SourceTreeBar { folder in create(folder: folder, in: newItemParent) }
             SourceTree(source: $source, appleExpanded: $appleExpanded, cratesExpanded: $cratesExpanded,
+                       openFolders: $openFolders, renaming: $renaming,
                        library: library,
                        actions: SourceTreeActions(importSongs: importSongs, importAsCrates: importAsCrates,
                                                   draggedSongs: dropped, addDropped: addDropped,
-                                                  name: startNaming, delete: requestDelete))
+                                                  create: { create(folder: $0, in: $1) }, delete: requestDelete))
                 .frame(height: treeOpen ? treeHeight : collapsedTreeHeight)
             if treeOpen {
                 SourceTreeResizeHandle(height: $treeHeight)
@@ -477,8 +477,8 @@ struct LibraryPanel: View {
                             Button("Add Tracks or Folder…") { FilePanels.importTracks(library) }
                         }
                     } else if let crate = source.crate, library.crates.tracks(in: crate).isEmpty {
-                        ContentUnavailableView("Empty", systemImage: "rectangle.stack",
-                                               description: Text("Drag tracks onto the crate in the list above, or right-click them › Add to Crate."))
+                        ContentUnavailableView("Empty", systemImage: "music.note.list",
+                                               description: Text("Drag tracks onto the playlist in the list above, or right-click them › Add to Playlist."))
                     } else if rows.isEmpty {
                         ContentUnavailableView("No Matching Tracks",
                                                systemImage: "line.3.horizontal.decrease.circle",
@@ -549,11 +549,6 @@ struct LibraryPanel: View {
         // A crate deleted - or inside a folder deleted - while it is listed.
         .onChange(of: library.crates) { _, crates in
             if let id = source.crate, crates.crate(id) == nil { source = .library }
-        }
-        .alert(naming?.title ?? "", isPresented: Binding(get: { naming != nil }, set: { if !$0 { naming = nil } })) {
-            TextField("Name", text: $nameDraft)
-            Button(naming?.confirmTitle ?? "OK") { commitNaming() }
-            Button("Cancel", role: .cancel) { naming = nil }
         }
         .confirmationDialog(deleteTitle, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
             Button("Delete", role: .destructive) {
@@ -712,7 +707,7 @@ struct LibraryPanel: View {
         }
         .disabled(ids.isEmpty)
         if let crate = source.crate, library.crates.crate(crate)?.isFolder == false {
-            Button("Remove from Crate") { library.editCrates { $0.remove(ids, from: crate) } }
+            Button("Remove from Playlist") { library.editCrates { $0.remove(ids, from: crate) } }
                 .disabled(ids.isEmpty)
         }
         Divider()

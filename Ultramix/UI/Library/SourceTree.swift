@@ -3,14 +3,15 @@
 //  Ultramix
 //
 //  What the library sidebar lists, chosen in a tree above the table:
-//  Ultramix's own library with the user's crates and folders under it (see
+//  Ultramix's own library with the user's playlists and folders under it (in
+//  the code and in their file "crates", as they were called up to 1.8; see
 //  Crates), then the Music app's songs and playlists (see AppleMusicBrowser),
 //  which are read when Apple Music is first opened.
 //
-//  Tracks go into a crate by dragging them onto it - from the library, or
+//  Tracks go into a playlist by dragging them onto it - from the library, or
 //  from Apple Music, where a song not yet in the library is imported on the
-//  way - or from the tables' Add to Crate menu. A playlist from Music comes
-//  in as a crate of its own, a folder of them as a folder of crates.
+//  way - or from the tables' Add to Playlist menu. A playlist from Music comes
+//  in as a playlist of its own, a folder of them as a folder.
 //
 
 import SwiftUI
@@ -41,22 +42,16 @@ enum LibrarySource: Hashable {
     }
 }
 
-/// A crate or folder to be named: a new one, or one renamed. The tracks of
-/// a new crate are asked for only once the name is given - songs from Apple
-/// Music are imported then, and not when the dialog is merely cancelled.
-struct CrateNaming: Identifiable {
-    enum Kind {
-        case new(folder: Bool, parent: UUID?, tracks: () async -> [UUID])
-        case rename(UUID)
-    }
+/// A playlist or folder dragged within the tree, as text like the tracks
+/// and songs dropped there.
+nonisolated enum CrateDrag {
+    static let prefix = "crate:"
 
-    let id = UUID()
-    let kind: Kind
-    let title: String
-    let initialName: String
+    static func payload(_ id: UUID) -> String { prefix + id.uuidString }
 
-    var confirmTitle: String {
-        if case .rename = kind { "Rename" } else { "Create" }
+    static func id(_ text: String) -> UUID? {
+        guard text.hasPrefix(prefix) else { return nil }
+        return UUID(uuidString: String(text.dropFirst(prefix.count)))
     }
 }
 
@@ -69,7 +64,9 @@ struct SourceTreeActions {
     let draggedSongs: (UInt64) -> [UInt64]
     /// Adds dragged items - library tracks or Apple Music songs - to a crate.
     let addDropped: ([String], UUID) -> Bool
-    let name: (CrateNaming) -> Void
+    /// Makes an empty playlist or folder in a folder, or at the top, and
+    /// has its name typed.
+    let create: (_ folder: Bool, _ parent: UUID?) -> Void
     let delete: (UUID) -> Void
 }
 
@@ -77,16 +74,24 @@ struct SourceTree: View {
     @Binding var source: LibrarySource
     @Binding var appleExpanded: Bool
     @Binding var cratesExpanded: Bool
+    /// The folders that are open.
+    @Binding var openFolders: Set<UUID>
+    /// The playlist or folder whose name is being typed in its row.
+    @Binding var renaming: UUID?
+    /// What a drag is over: it lights up where the drop would go.
+    @State private var dropTarget: LibrarySource?
     let library: Library
     let actions: SourceTreeActions
     private var music = AppleMusicSource.shared
     @AppStorage(AppleMusicVisibility.storageKey) private var showAppleMusic = true
 
     init(source: Binding<LibrarySource>, appleExpanded: Binding<Bool>, cratesExpanded: Binding<Bool>,
-         library: Library, actions: SourceTreeActions) {
+         openFolders: Binding<Set<UUID>>, renaming: Binding<UUID?>, library: Library, actions: SourceTreeActions) {
         _source = source
         _appleExpanded = appleExpanded
         _cratesExpanded = cratesExpanded
+        _openFolders = openFolders
+        _renaming = renaming
         self.library = library
         self.actions = actions
     }
@@ -98,9 +103,7 @@ struct SourceTree: View {
                 libraryLabel
             } else {
                 DisclosureGroup(isExpanded: $cratesExpanded) {
-                    OutlineGroup(crates, children: \.children) { node in
-                        crateRow(node)
-                    }
+                    crateRows(crates)
                 } label: {
                     libraryLabel
                 }
@@ -125,67 +128,116 @@ struct SourceTree: View {
 
     private var libraryLabel: some View {
         Label("Ultramix Library", systemImage: "music.note.house")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(dropLight(.library))
             .tag(LibrarySource.library)
             .dropDestination(for: String.self) { items, _ in
+                // A playlist or folder dropped here goes to the top level.
+                let moved = move(items, into: nil)
                 let ids = items.compactMap(AppleMusicDrag.id).flatMap(actions.draggedSongs)
-                guard !ids.isEmpty else { return false }
+                guard !ids.isEmpty else { return moved }
                 actions.importSongs(ids)
                 return true
-            }
+            } isTargeted: { light(.library, $0) }
             .contextMenu {
                 newItems(in: nil)
             }
-            .help("Ultramix's own library. Drop songs from Apple Music here to import them; right-click for a new crate.")
+            .help("Ultramix's own library. Drop songs from Apple Music here to import them.")
     }
 
-    private func crateRow(_ node: CrateNode) -> some View {
-        let crate = node.crate
-        return Label(crate.name, systemImage: crate.isFolder ? "folder" : "rectangle.stack")
-            .badge(crate.isFolder ? 0 : crate.tracks.count)
-            .tag(LibrarySource.crate(crate.id))
-            .dropDestination(for: String.self) { items, _ in
-                guard !crate.isFolder else { return false }
-                return actions.addDropped(items, crate.id)
+    /// The rows of one folder, or of the top. Not an OutlineGroup: that
+    /// keeps to itself which folders are open, and a new playlist has to
+    /// open the one it is made in.
+    private func crateRows(_ nodes: [CrateNode]) -> AnyView {
+        AnyView(ForEach(nodes) { node in
+            if let children = node.children {
+                DisclosureGroup(isExpanded: Binding(
+                    get: { openFolders.contains(node.id) },
+                    set: { if $0 { openFolders.insert(node.id) } else { openFolders.remove(node.id) } })) {
+                    crateRows(children)
+                } label: {
+                    crateRow(node.crate)
+                }
+            } else {
+                crateRow(node.crate)
             }
-            .contextMenu {
-                if crate.isFolder {
-                    newItems(in: crate.id)
-                    Divider()
+        })
+    }
+
+    private func crateRow(_ crate: Crate) -> some View {
+        Label {
+            if renaming == crate.id {
+                CrateNameField(name: crate.name) { name in
+                    if let name { library.editCrates { $0.rename(crate.id, to: name) } }
+                    if renaming == crate.id { renaming = nil }
                 }
-                Button("Rename…") {
-                    actions.name(CrateNaming(kind: .rename(crate.id),
-                                             title: crate.isFolder ? "Rename Folder" : "Rename Crate",
-                                             initialName: crate.name))
-                }
-                let targets = library.crates.moveTargets(for: crate.id)
-                Menu("Move To") {
-                    if crate.parent != nil {
-                        Button("Top Level") { library.editCrates { $0.move(crate.id, into: nil) } }
-                        if !targets.isEmpty { Divider() }
-                    }
-                    ForEach(targets, id: \.id) { target in
-                        Button(target.path) { library.editCrates { $0.move(crate.id, into: target.id) } }
-                    }
-                }
-                .disabled(crate.parent == nil && targets.isEmpty)
+            } else {
+                Text(crate.name)
+            }
+        } icon: {
+            Image(systemName: crate.isFolder ? "folder" : "music.note.list")
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .background(dropLight(.crate(crate.id)))
+        .badge(crate.isFolder ? 0 : crate.tracks.count)
+        .tag(LibrarySource.crate(crate.id))
+        // The list's own way to drag a row. `.draggable` takes the mouse
+        // down before the list sees it, and clicks no longer select.
+        .itemProvider { NSItemProvider(object: CrateDrag.payload(crate.id) as NSString) }
+        .dropDestination(for: String.self) { items, _ in
+            guard !crate.isFolder else { return move(items, into: crate.id) }
+            return actions.addDropped(items, crate.id)
+        } isTargeted: { light(.crate(crate.id), $0) }
+        .contextMenu {
+            if crate.isFolder {
+                newItems(in: crate.id)
                 Divider()
-                Button(crate.isFolder ? "Delete Folder…" : "Delete Crate…") { actions.delete(crate.id) }
             }
+            Button("Rename") { renaming = crate.id }
+            let targets = library.crates.moveTargets(for: crate.id)
+            Menu("Move To") {
+                if crate.parent != nil {
+                    Button("Top Level") { library.editCrates { $0.move(crate.id, into: nil) } }
+                    if !targets.isEmpty { Divider() }
+                }
+                ForEach(targets, id: \.id) { target in
+                    Button(target.path) { library.editCrates { $0.move(crate.id, into: target.id) } }
+                }
+            }
+            .disabled(crate.parent == nil && targets.isEmpty)
+            Divider()
+            Button(crate.isFolder ? "Delete Folder…" : "Delete Playlist…") { actions.delete(crate.id) }
+        }
     }
 
-    /// New Crate and New Folder, at the top or inside a folder.
+    /// Dragged playlists and folders into a folder, or to the top; false
+    /// when there were none, or none could go there - a folder into itself.
+    private func move(_ items: [String], into parent: UUID?) -> Bool {
+        let ids = items.compactMap(CrateDrag.id)
+        guard !ids.isEmpty else { return false }
+        let moved = library.editCrates { crates in
+            ids.map { crates.move($0, into: parent) }.contains(true)
+        }
+        if moved, let parent { openFolders.insert(parent) }
+        return moved
+    }
+
+    private func light(_ target: LibrarySource, _ on: Bool) {
+        if on { dropTarget = target } else if dropTarget == target { dropTarget = nil }
+    }
+
+    private func dropLight(_ target: LibrarySource) -> some View {
+        RoundedRectangle(cornerRadius: 4)
+            .fill(Color.primary.opacity(dropTarget == target ? 0.18 : 0))
+            .padding(.horizontal, -3)
+    }
+
+    /// New Playlist and New Folder, at the top or inside a folder.
     @ViewBuilder
     private func newItems(in parent: UUID?) -> some View {
-        Button("New Crate…") {
-            actions.name(CrateNaming(kind: .new(folder: false, parent: parent, tracks: { [] }),
-                                     title: "New Crate",
-                                     initialName: library.crates.freeName("New Crate", in: parent)))
-        }
-        Button("New Folder…") {
-            actions.name(CrateNaming(kind: .new(folder: true, parent: parent, tracks: { [] }),
-                                     title: "New Folder",
-                                     initialName: library.crates.freeName("New Folder", in: parent)))
-        }
+        Button("New Playlist") { actions.create(false, parent) }
+        Button("New Folder") { actions.create(true, parent) }
     }
 
     @ViewBuilder
@@ -255,7 +307,7 @@ struct SourceTree: View {
                             actions.importSongs(playlist.songs)
                         }
                         .disabled(!usable)
-                        Button(playlist.isFolder ? "Import Folder as Crates" : "Import as Crate") {
+                        Button(playlist.isFolder ? "Import Folder as Playlists" : "Import as Playlist") {
                             actions.importAsCrates(playlist)
                         }
                         .disabled(!usable)
@@ -265,7 +317,79 @@ struct SourceTree: View {
     }
 }
 
-/// "Add to Crate": every crate by its path, and a new one made of the
+/// The name of a playlist or folder, typed in its row: Return or a click
+/// elsewhere takes it, Escape leaves the one it had.
+private struct CrateNameField: View {
+    let name: String
+    /// The new name, or nil for none.
+    let done: (String?) -> Void
+    @State private var draft = ""
+    @State private var finished = false
+    /// Whether this one ever had the keyboard: the list keeps a second copy
+    /// of a row that is never typed in, and its leaving must not write the
+    /// old name over the new one.
+    @State private var typed = false
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField("Name", text: $draft)
+            .labelsHidden()
+            .textFieldStyle(.plain)
+            .focused($focused)
+            .onAppear {
+                draft = name
+                // The row has to be in the window before it can take the
+                // keyboard; the field then selects its whole text.
+                DispatchQueue.main.async { focused = true }
+            }
+            .onSubmit { finish(draft) }
+            .onExitCommand { finish(nil) }
+            .onChange(of: focused) { was, now in
+                if now { typed = true }
+                if was, !now { finish(draft) }
+            }
+            // Scrolled away or folded in while typing.
+            .onDisappear { if typed { finish(draft) } }
+    }
+
+    /// Once only: Return also ends the focus.
+    private func finish(_ name: String?) {
+        guard !finished else { return }
+        finished = true
+        done(name)
+    }
+}
+
+/// What the list of sources is, with the buttons that add to it. A new
+/// playlist goes into the folder that is selected, or beside the playlist
+/// that is.
+struct SourceTreeBar: View {
+    let create: (_ folder: Bool) -> Void
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text("Playlists")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button { create(false) } label: { symbol("text.badge.plus") }
+                .help("New playlist")
+                .accessibilityLabel("New Playlist")
+            Button { create(true) } label: { symbol("folder.badge.plus") }
+                .help("New folder for playlists")
+                .accessibilityLabel("New Folder")
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 12)
+        .frame(height: 26)
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name).frame(width: 24, height: 20).contentShape(Rectangle())
+    }
+}
+
+/// "Add to Playlist": every playlist by its path, and a new one made of the
 /// selection.
 struct AddToCrateMenu: View {
     let crates: Crates
@@ -273,8 +397,8 @@ struct AddToCrateMenu: View {
     let newCrate: () -> Void
 
     var body: some View {
-        Menu("Add to Crate") {
-            Button("New Crate…", action: newCrate)
+        Menu("Add to Playlist") {
+            Button("New Playlist", action: newCrate)
             let choices = crates.crateChoices()
             if !choices.isEmpty { Divider() }
             ForEach(choices, id: \.id) { choice in

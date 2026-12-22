@@ -50,10 +50,11 @@ unless you ask it to.
   protected (DRM), and one only in the cloud has no file yet; both are
   listed, dimmed, with the reason. Not using Music? Settings › Library
   hides it from the sidebar.
-- **Crates** — your own lists of library tracks, in folders, in the tree
-  above the library. Drag tracks onto a crate, or right-click › Add to
-  Crate; a playlist from Music comes in as a crate (a folder of them as a
-  folder of crates). A crate lists its tracks in the order they came in
+- **Playlists** — your own lists of library tracks, in folders you name, in
+  the tree above the library; the buttons over it make new ones. Drag tracks
+  onto a playlist, or right-click › Add to Playlist, and playlists into
+  folders; a playlist from Music comes in as one of your own (a folder of
+  them as a folder). A playlist lists its tracks in the order they came in
   until a column header sorts them, and Live's Auto plays it as listed.
 - **Two beat analysers** — Settings › Beat Detection. *Beat This!*, the
   default, adds a neural network (small model, 8 MB, run on the Mac's own
@@ -198,7 +199,7 @@ changes it later.
 ```
 <Working directory>/
   Ultramix Library.json   the library: tracks, analysis, corrections
-  Ultramix Crates.json    your crates and folders
+  Ultramix Crates.json    your playlists and folders
   Audio/                  copies of the imported songs
   Mixes/                  saved mixes (.ultramix)
   Bounces/                WAV and MP3 exports
