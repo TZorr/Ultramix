@@ -117,7 +117,7 @@ struct TimelineSnapshot {
         let document = session.document
         tempo = session.tempo
         master = document.masterLocked ? document.masterBPM : nil
-        laneColors = (0..<Clip.maxLanes).map { LaneStyle.color($0, document.lanes) }
+        laneColors = (0..<Clip.maxLanes).map { LaneStyle.color($0, document) }
         laneMask = session.laneMask
         self.tool = tool
         self.draft = draft

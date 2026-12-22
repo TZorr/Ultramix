@@ -191,7 +191,7 @@ struct HelpView: View {
                 ("Drag a clip's edge", "Trim it, on quarter beats. On a looping clip the edge extends the loop."),
                 ("Drag in empty space", "Nothing - no rectangle, and the playhead stays."),
                 ("Click or drag the ruler", "Move the playhead."),
-                ("Click a lane's colour bar", "Choose the lane's colour: a swatch - the lanes' own colours in the first row, the muted ones they had before in the second - or any colour from the colour well. It is saved with the mix and undoable."),
+                ("Click a lane's colour bar", "Choose the lane's colour from one of seven palettes - Classic, Standard, Pastel, Bold, Earthy, Neon, Grays -, from those used last, or any other from the colour well. Automatic goes back to the colour the lane has by its place; Automatic colours says which palette those come from, for the whole mix. Both are saved with the mix and undoable."),
                 ("Pinch", "Zoom."),
                 ("Mouse wheel", "Zoom around the pointer: away from you zooms in, towards you out. ⇧ with the wheel scrolls sideways, as before; on a trackpad a sideways swipe scrolls, an up or down swipe zooms."),
             ])

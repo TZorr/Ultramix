@@ -1183,7 +1183,7 @@ struct LaneHeaders: View {
                         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
                             LanePlayMark(on: session.isPlaying && session.document.soundingLanes(
                                 atBeat: session.playheadBeat(), grids: session.grids, laneMask: session.laneMask
-                            ).contains(lane), color: LaneStyle.color(lane, session.document.lanes))
+                            ).contains(lane), color: LaneStyle.color(lane, session.document))
                         }
                     }
                     HStack(spacing: 4) {
@@ -1242,7 +1242,7 @@ struct LaneHeaders: View {
                 let row = expanded ? CGFloat(LaneGeometry.rows(laneHeight: Double(height)).clip) : height
                 ZStack(alignment: .topLeading) {
                     LaneColorButton(session: session, lane: lane)
-                    LaneExpandButton(on: expanded, laneHex: LaneStyle.hex(lane, session.document.lanes)) {
+                    LaneExpandButton(on: expanded, laneHex: session.document.laneColor(lane)) {
                         session.setLaneExpanded(lane, !expanded)
                     }
                     .help(expanded ? "Fold the stems of lane \(LaneStyle.number(lane)) away"
@@ -1354,13 +1354,6 @@ struct LanePlayMark: View {
 }
 
 /// The colour edge down a lane header, and the popover that changes it.
-///
-/// The colour well sends a value for every movement in the colour panel,
-/// so it is treated like a drag: the first real change records the document
-/// once, the rest do not - one undo step per visit to the popover. The
-/// swatches and Use Default are one step each.
-///
-/// A low contrast is reported, never corrected.
 struct LaneColorButton: View {
     let session: MixSession
     let lane: Int
@@ -1368,67 +1361,146 @@ struct LaneColorButton: View {
     static let width: CGFloat = 18
     static let shape = UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 4)
     @State private var showing = false
-    @State private var recorded = false
-    @Environment(\.colorScheme) private var colorScheme
-
-    /// A row each: the lanes' own colours, and the muted ones they had before.
-    static let swatches = [LaneSettings.defaultColors + ["E8484D", "2EC4C4", "8A8F98"], LaneSettings.mutedColors]
-
-    private var name: String { LaneStyle.number(lane) }
-    private var current: String { LaneStyle.hex(lane, session.document.lanes) }
 
     var body: some View {
         Button { showing = true } label: {
             Self.shape
-                .fill(LaneStyle.color(lane, session.document.lanes))
+                .fill(LaneStyle.color(lane, session.document))
                 .frame(width: Self.width)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Lane \(name) colour")
-        .accessibilityLabel("Lane \(name) colour")
-        .popover(isPresented: $showing, arrowEdge: .trailing) { popover }
+        .help("Lane \(LaneStyle.number(lane)) colour")
+        .accessibilityLabel("Lane \(LaneStyle.number(lane)) colour")
+        .popover(isPresented: $showing, arrowEdge: .trailing) {
+            LaneColorPicker(session: session, lane: lane) { showing = false }
+        }
     }
+}
 
-    private var popover: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Lane \(name) Colour").font(.headline)
-            ForEach(Self.swatches, id: \.self) { row in
-                HStack(spacing: 6) {
-                    ForEach(row, id: \.self) { hex in
-                        Button { choose(hex) } label: {
-                            Circle()
-                                .fill(LaneStyle.color(hex: hex))
-                                .frame(width: 18, height: 18)
-                                .overlay(Circle().stroke(Color.primary, lineWidth: hex == current ? 2 : 0).padding(-3))
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Colour \(hex)")
-                    }
-                }
+/// The palettes, as in FreeBus: one of them chosen above, its colours, the
+/// ones used last, Automatic and any other colour from the system's panel;
+/// below, which palette the lanes without a colour of their own take.
+///
+/// The colour well sends a value for every movement in the colour panel,
+/// so it is treated like a drag: the first real change records the document
+/// once, the rest do not - one undo step per visit to the popover.
+///
+/// A low contrast is reported, never corrected.
+struct LaneColorPicker: View {
+    let session: MixSession
+    let lane: Int
+    let close: () -> Void
+    /// The palette shown, remembered on this Mac.
+    @AppStorage("laneColorPalette") private var paletteID = LanePalettes.classic.id
+    @AppStorage(LanePalettes.recentKey) private var recent = ""
+    @State private var recorded = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    static let swatch: CGFloat = 23
+    static let gap: CGFloat = 5
+
+    private var current: String { session.document.laneColor(lane) }
+    /// Whether the lane was given its colour, rather than taking it by its
+    /// place.
+    private var chosen: Bool { session.document.lanes[lane].color != nil }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Lane \(LaneStyle.number(lane)) Colour").font(.headline)
+            paletteTabs
+            swatches(LanePalettes.palette(paletteID).colors)
+            let recent = LanePalettes.recent(recent)
+            if !recent.isEmpty {
+                Text("Recent").font(.caption2).foregroundStyle(.secondary)
+                swatches(recent)
             }
-            HStack {
-                ColorPicker("Any colour", selection: well, supportsOpacity: false)
+            HStack(spacing: 8) {
+                Button("Automatic") { choose(nil) }
+                    .disabled(!chosen)
+                    .help("The colour the palette below has for this lane")
                 Spacer()
-                Button("Use Default") { choose(nil) }
-                    .disabled(session.document.lanes[lane].color == nil)
+                ColorPicker("Other", selection: well, supportsOpacity: false)
+                    .help("Any colour, from the system's colour panel")
             }
+            .controlSize(.small)
             if let ratio = contrast, ratio < 3 {
                 Text("Hard to see on the timeline: contrast \(String(format: "%.1f", ratio)):1, 3:1 is the minimum.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Divider()
+            HStack(spacing: 6) {
+                Text("Automatic colours").font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Picker("Automatic colours", selection: Binding(
+                    get: { LanePalettes.palette(session.document.lanePalette).id },
+                    set: { id in session.perform { $0.setLanePalette(id) } })) {
+                    ForEach(LanePalettes.all) { Text($0.name).tag($0.id) }
+                }
+                .labelsHidden()
+                .controlSize(.small)
+                .fixedSize()
+                .help("The palette the lanes of this mix take their colours from when they were given none. Saved with the mix.")
+            }
         }
-        .padding(14)
-        .frame(width: 280)
-        .onDisappear { recorded = false }
+        .padding(12)
+        .frame(width: CGFloat(LanePalette.columns) * Self.swatch + CGFloat(LanePalette.columns - 1) * Self.gap + 24)
+        // A colour from the panel is remembered once it is settled on.
+        .onDisappear {
+            if recorded { recent = LanePalettes.remembering(current, in: recent) }
+            recorded = false
+        }
+    }
+
+    /// Which palette: a row of four and one of three.
+    private var paletteTabs: some View {
+        VStack(spacing: 4) {
+            ForEach([0, 4], id: \.self) { start in
+                HStack(spacing: 4) {
+                    ForEach(LanePalettes.all.dropFirst(start).prefix(4)) { palette in
+                        let on = LanePalettes.palette(paletteID).id == palette.id
+                        Button { paletteID = palette.id } label: {
+                            Text(palette.name)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 3)
+                                .background(Color.primary.opacity(on ? 0.3 : 0.08), in: RoundedRectangle(cornerRadius: 4))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+        }
+    }
+
+    private func swatches(_ colors: [String]) -> some View {
+        let columns = Array(repeating: GridItem(.fixed(Self.swatch), spacing: Self.gap), count: LanePalette.columns)
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: Self.gap) {
+            ForEach(colors.indices, id: \.self) { index in
+                let hex = colors[index]
+                Button { choose(hex) } label: {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(LaneStyle.color(hex: hex))
+                        .frame(width: Self.swatch, height: Self.swatch)
+                        .overlay(RoundedRectangle(cornerRadius: 4)
+                            .strokeBorder(Color.primary.opacity(hex == current ? 1 : 0.15), lineWidth: hex == current ? 2 : 0.5))
+                }
+                .buttonStyle(.plain)
+                .help("#\(hex)")
+                .accessibilityLabel("Colour \(hex)")
+            }
+        }
     }
 
     /// The colour well, recording the document once per popover visit.
     private var well: Binding<Color> {
-        Binding(get: { LaneStyle.color(lane, session.document.lanes) }) { color in
+        Binding(get: { LaneStyle.color(lane, session.document) }) { color in
             guard let hex = HexColor.normalized(AppAccent.hex(color)), hex != current else { return }
             if !recorded {
                 session.beginGesture()
@@ -1442,6 +1514,8 @@ struct LaneColorButton: View {
         // A click after dragging the well is a step of its own.
         recorded = false
         session.perform { $0.setLaneColor(lane, hex) }
+        if let hex { recent = LanePalettes.remembering(hex, in: recent) }
+        close()
     }
 
     /// The lane colour against the timeline's background, as the current

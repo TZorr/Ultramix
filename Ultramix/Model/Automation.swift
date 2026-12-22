@@ -283,13 +283,13 @@ nonisolated struct LaneSettings: Codable, Sendable, Equatable {
     /// not.
     var mutedStems: Set<Stem> = []
     var soloStems: Set<Stem> = []
-    /// The lane's colour as "RRGGBB", chosen by the user; nil is the lane's
-    /// own colour from `defaultColors`. In the mix rather than on the Mac, so
+    /// The lane's colour as "RRGGBB", chosen by the user; nil is the one the
+    /// mix's palette has for its place (MixDocument.laneColor). In the mix rather than on the Mac, so
     /// a mix looks the same wherever it is opened and a change is undoable.
     var color: String?
 
     /// Each lane's own colour - blue, orange, turquoise, yellow, violet and
-    /// green - which is what a mix that never chose one shows. Chosen by the
+    /// green - which is what a mix that never chose a colour or palette shows. Chosen by the
     /// user for the dark appearance, Ultramix's own: all six are held to 3:1
     /// there in the harness. On the light background some fall under 3:1,
     /// which is accepted, not corrected.
@@ -302,11 +302,6 @@ nonisolated struct LaneSettings: Codable, Sendable, Equatable {
     /// The lanes' own colours up to 1.7.0 - blue-grey, olive, orange, sage,
     /// purple and green - still among the swatches to choose from.
     static let mutedColors = ["799CC3", "C1BA6D", "DF8B23", "88A38D", "A4679E", "528C62"]
-
-    /// A lane's own colour; the list repeats past its end.
-    static func defaultColor(_ lane: Int) -> String {
-        defaultColors[((lane % defaultColors.count) + defaultColors.count) % defaultColors.count]
-    }
 
     init() {}
 

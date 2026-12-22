@@ -102,7 +102,7 @@ struct ClipInspector: View {
     private func header(_ clip: Clip, _ track: Track) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Circle()
-                .fill(LaneStyle.color(clip.lane, session.document.lanes))
+                .fill(LaneStyle.color(clip.lane, session.document))
                 .frame(width: 9, height: 9)
                 .padding(.top, 4)
             VStack(alignment: .leading, spacing: 2) {

@@ -733,13 +733,24 @@ nonisolated extension MixDocument {
 
     // MARK: - Lane colour
 
-    /// Sets a lane's colour. The lane's own default is stored as nil, like
-    /// no colour at all, so choosing it again and "Use Default" save the same
-    /// file; so is anything that is not a colour.
+    /// The colour a lane shows, as "RRGGBB": the one it was given, or by its
+    /// place the one of the mix's palette.
+    func laneColor(_ lane: Int) -> String {
+        (lanes.indices.contains(lane) ? lanes[lane].color : nil)
+            ?? LanePalettes.palette(lanePalette).automaticColor(lane)
+    }
+
+    /// Gives a lane a colour, or with nil - or anything that is not one -
+    /// the automatic one. A colour chosen is stored even where it is the
+    /// automatic one at the moment: it stays when the palette changes.
     mutating func setLaneColor(_ lane: Int, _ hex: String?) {
         guard lanes.indices.contains(lane) else { return }
-        let chosen = hex.flatMap(HexColor.normalized)
-        lanes[lane].color = chosen == LaneSettings.defaultColor(lane) ? nil : chosen
+        lanes[lane].color = hex.flatMap(HexColor.normalized)
+    }
+
+    /// The palette of the lanes without a colour of their own.
+    mutating func setLanePalette(_ id: String) {
+        lanePalette = id == LanePalettes.classic.id ? nil : id
     }
 
     // MARK: - Lanes

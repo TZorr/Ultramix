@@ -73,6 +73,10 @@ nonisolated struct MixDocument: Codable, Sendable, Equatable {
     /// tempo can be typed first and locked after.
     var masterBPM: Double?
     var masterLocked = false
+    /// The palette lanes without a colour of their own take theirs from
+    /// (LanePalettes); nil is Classic. A build that does not know it shows
+    /// the classic colours, so it needs no version of its own.
+    var lanePalette: String?
 
     init(projectBPM: Double = 124, laneCount: Int = Clip.defaultLanes) {
         self.projectBPM = projectBPM
@@ -120,7 +124,7 @@ nonisolated struct MixDocument: Codable, Sendable, Equatable {
     // MARK: - File
 
     enum CodingKeys: String, CodingKey {
-        case format, version, projectBPM, clips, lanes, tracks, masterBPM, masterLocked
+        case format, version, projectBPM, clips, lanes, tracks, masterBPM, masterLocked, lanePalette
     }
 
     func encode(to encoder: Encoder) throws {
@@ -133,6 +137,7 @@ nonisolated struct MixDocument: Codable, Sendable, Equatable {
         try c.encode(tracks, forKey: .tracks)
         try c.encodeIfPresent(masterBPM, forKey: .masterBPM)
         if masterLocked { try c.encode(true, forKey: .masterLocked) }
+        try c.encodeIfPresent(lanePalette, forKey: .lanePalette)
     }
 
     init(from decoder: Decoder) throws {
@@ -162,6 +167,7 @@ nonisolated struct MixDocument: Codable, Sendable, Equatable {
         tracks = try c.decodeIfPresent([TrackReference].self, forKey: .tracks) ?? []
         masterBPM = try c.decodeIfPresent(Double.self, forKey: .masterBPM)
         masterLocked = try c.decodeIfPresent(Bool.self, forKey: .masterLocked) ?? false
+        lanePalette = try c.decodeIfPresent(String.self, forKey: .lanePalette)
         clips = clips.filter { self.lanes.indices.contains($0.lane) }
     }
 

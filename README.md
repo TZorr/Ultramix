@@ -113,7 +113,8 @@ unless you ask it to.
   it, replace its transition.
 - **Timeline** — numbered stereo lanes: a mix starts with Lane 1 and 2,
   **+ Lane** adds more up to six, and **− Lane** takes the bottom one away
-  while it is empty. Each lane has its own colour. Clips are pinned by their first
+  while it is empty. Each lane has its own colour - click its
+  colour edge to choose another from seven palettes. Clips are pinned by their first
   downbeat and snap to bar lines, so bars stay aligned whatever the intros
   hold. Trim, split, duplicate, loop and mute clips; everything is undoable.
   The mouse wheel zooms around the pointer (⇧ scrolls sideways), as do a

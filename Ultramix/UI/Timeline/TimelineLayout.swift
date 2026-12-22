@@ -64,17 +64,11 @@ enum LaneStyle {
     /// A lane by its number, from 1 - as the user counts them.
     static func number(_ lane: Int) -> String { "\(lane + 1)" }
 
-    /// The colour a lane draws in: the one chosen in the mix, or the lane's
-    /// own. Every place that colours something by its lane asks here, with
-    /// the document's lanes, so a chosen colour reaches all of them at once.
-    static func color(_ lane: Int, _ lanes: [LaneSettings]) -> Color {
-        color(hex: hex(lane, lanes))
-    }
-
-    /// The hex behind `color(_:_:)`.
-    static func hex(_ lane: Int, _ lanes: [LaneSettings]) -> String {
-        (lanes.indices.contains(lane) ? lanes[lane].color : nil)
-            ?? LaneSettings.defaultColor(lane)
+    /// The colour a lane draws in: the one chosen in the mix, or its
+    /// palette's. Every place that colours something by its lane asks here,
+    /// so a chosen colour reaches all of them at once.
+    static func color(_ lane: Int, _ document: MixDocument) -> Color {
+        color(hex: document.laneColor(lane))
     }
 
     static func color(hex: String) -> Color {

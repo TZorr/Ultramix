@@ -961,7 +961,9 @@ section("lane colour: hex, defaults, contrast") {
     doc.setLaneColor(1, "FF0000")
     check(doc.lanes[1].color == "FF0000", "a chosen colour is stored")
     doc.setLaneColor(1, "#c07600")
-    check(doc.lanes[1].color == nil, "the lane's own colour is stored as none")
+    check(doc.lanes[1].color == "C07600", "a chosen colour is stored even where it is the automatic one")
+    doc.setLaneColor(1, "nonsense")
+    check(doc.lanes[1].color == nil, "what is not a colour is stored as none")
     doc.setLaneColor(0, "123456")
     doc.setLaneColor(0, nil)
     check(doc.lanes[0].color == nil, "nil goes back to the lane's own")
@@ -981,6 +983,38 @@ section("lane colour: hex, defaults, contrast") {
         // LaneSettings.defaultColors); only that they are colours at all.
         check(onLight > 1.5, "lane \(lane)'s own colour is not lost on light: \(onLight)")
     }
+    check((0..<6).map(MixDocument(laneCount: 6).laneColor) == LaneSettings.defaultColors,
+          "a mix without a palette shows the lanes' own colours")
+    for palette in LanePalettes.all {
+        check(palette.colors.allSatisfy { HexColor.normalized($0) == $0 }, "\(palette.name): every entry is a stored colour")
+        check(palette.colors.count <= 24 && Set(palette.automatic).count == Clip.maxLanes
+              && palette.automatic.allSatisfy(palette.colors.contains), "\(palette.name): six different automatic colours of its own")
+        for hex in palette.automatic {
+            check(HexColor.contrastRatio(hex, dark)! >= 3, "\(palette.name): \(hex) is readable on dark")
+        }
+    }
+    check(LanePalettes.palette(nil) == LanePalettes.classic && LanePalettes.palette("later") == LanePalettes.classic,
+          "no palette, or an unknown one, is Classic")
+    check(OKLCH.hex(lightness: 1, chroma: 0, hue: 0) == "FFFFFF" && OKLCH.hex(lightness: 0, chroma: 0, hue: 0) == "000000",
+          "OKLCH ends at white and black")
+
+    var painted = MixDocument(laneCount: 3)
+    painted.setLaneColor(1, LaneSettings.defaultColors[1])
+    painted.setLanePalette("bold")
+    let bold = LanePalettes.palette("bold")
+    check([0, 1, 2].map(painted.laneColor) == [bold.automatic[0], LaneSettings.defaultColors[1], bold.automatic[2]],
+          "a palette colours the lanes that were given no colour, and only those")
+    check(try! MixDocument.load(from: painted.fileData()) == painted, "the palette is saved with the mix")
+    painted.setLanePalette("classic")
+    check(painted.lanePalette == nil, "Classic is stored as none")
+    check(!String(decoding: try! painted.fileData(), as: UTF8.self).contains("lanePalette"), "and leaves the file as it was")
+
+    var recent = ""
+    for n in 0..<10 { recent = LanePalettes.remembering(String(format: "%06X", n), in: recent) }
+    recent = LanePalettes.remembering("000005", in: recent)
+    check(LanePalettes.recent(recent) == ["000005", "000009", "000008", "000007", "000006", "000004", "000003", "000002"],
+          "eight recent colours, newest first, each once")
+
     // The old orange, FA9933, measured 2.17:1 on white - why it was replaced.
     check(HexColor.contrastRatio("FA9933", light)! < 3, "the old orange really was too faint")
 }
