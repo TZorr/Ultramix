@@ -1191,9 +1191,6 @@ struct LaneHeaders: View {
                             .help("Mute lane \(LaneStyle.number(lane))")
                         LaneToggle(title: "S", on: state.solo, tint: .green) { session.toggleLaneSolo(lane) }
                             .help("Solo lane \(LaneStyle.number(lane))")
-                        LaneExpandButton(on: expanded) { session.setLaneExpanded(lane, !expanded) }
-                            .help(expanded ? "Fold the stems of lane \(LaneStyle.number(lane)) away"
-                                           : "Show the stems of lane \(LaneStyle.number(lane))'s clips - drums, bass, vocals and the rest, each a row with its own level, mute and automation. Songs never separated are separated now.")
                     }
                 }
                 Spacer(minLength: 4)
@@ -1206,7 +1203,7 @@ struct LaneHeaders: View {
                 }
                 .padding(.trailing, 6)
             }
-            .padding(.leading, 12)
+            .padding(.leading, LaneColorButton.width + 8)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .overlay(alignment: .top) { Divider() }
             if expanded {
@@ -1227,7 +1224,7 @@ struct LaneHeaders: View {
                         }
                         .help("Solo the \(stem.name) of lane \(LaneStyle.number(lane)): while any stem is soloed, only soloed stems are heard, on every lane")
                     }
-                    .padding(.leading, 26)
+                    .padding(.leading, LaneColorButton.width + 18)
                     .padding(.trailing, 6)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                     .overlay(alignment: .top) { Divider().opacity(0.5) }
@@ -1235,9 +1232,25 @@ struct LaneHeaders: View {
             }
         }
         // The lane's colour runs down its whole edge, stem rows and all; a
-        // click on it changes the colour.
+        // click on it changes the colour. The arrow that shows the stems sits
+        // on it, at the bottom of the lane's own row, above the stem rows.
+        // The height read here is the header's own and only places the
+        // arrow; no row is laid out from it.
         .overlay(alignment: .leading) {
-            LaneColorButton(session: session, lane: lane)
+            GeometryReader { geometry in
+                let height = geometry.size.height
+                let row = expanded ? CGFloat(LaneGeometry.rows(laneHeight: Double(height)).clip) : height
+                ZStack(alignment: .topLeading) {
+                    LaneColorButton(session: session, lane: lane)
+                    LaneExpandButton(on: expanded, laneHex: LaneStyle.hex(lane, session.document.lanes)) {
+                        session.setLaneExpanded(lane, !expanded)
+                    }
+                    .help(expanded ? "Fold the stems of lane \(LaneStyle.number(lane)) away"
+                                   : "Show the stems of lane \(LaneStyle.number(lane))'s clips - drums, bass, vocals and the rest, each a row with its own level, mute and automation. Songs never separated are separated now.")
+                    .offset(y: max(0, row - LaneExpandButton.height))
+                }
+            }
+            .frame(width: LaneColorButton.width)
         }
     }
 }
@@ -1286,18 +1299,36 @@ struct LaneRowLayout: Layout {
     }
 }
 
-/// Expands a lane into its stems' rows, beside mute and solo.
+/// Expands a lane into its stems' rows: an arrow on the lane's colour edge.
 struct LaneExpandButton: View {
     let on: Bool
+    /// The colour it sits on; the arrow is black or white, whichever reads
+    /// better there.
+    let laneHex: String
     let action: () -> Void
+
+    /// What a click takes, the full width of the edge; the box drawn in it
+    /// is smaller and stands clear of the row's lower end.
+    static let height: CGFloat = 24
+    private static let box: CGFloat = 15
+
+    private var arrowColor: Color {
+        let black = HexColor.contrastRatio(laneHex, "000000") ?? 1
+        let white = HexColor.contrastRatio(laneHex, "FFFFFF") ?? 0
+        return black >= white ? .black : .white
+    }
 
     var body: some View {
         Button(action: action) {
             Image(systemName: on ? "chevron.down" : "chevron.right")
                 .font(.system(size: 9, weight: .bold))
-                .frame(width: 22, height: 17)
-                .foregroundStyle(on ? Color.black : Color.secondary)
-                .background(RoundedRectangle(cornerRadius: 4).fill(on ? Color.primary.opacity(0.75) : Color.secondary.opacity(0.15)))
+                // Filled while the stems are open, the arrow in the lane's
+                // colour then.
+                .foregroundStyle(on ? LaneStyle.color(hex: laneHex) : arrowColor.opacity(0.8))
+                .frame(width: Self.box, height: Self.box)
+                .background(on ? arrowColor.opacity(0.85) : .clear, in: RoundedRectangle(cornerRadius: 4))
+                .frame(width: LaneColorButton.width, height: Self.height)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(on ? "Hide stems" : "Show stems")
@@ -1333,6 +1364,9 @@ struct LanePlayMark: View {
 struct LaneColorButton: View {
     let session: MixSession
     let lane: Int
+    /// Wide enough to carry the arrow that shows the stems (LaneExpandButton).
+    static let width: CGFloat = 18
+    static let shape = UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 4)
     @State private var showing = false
     @State private var recorded = false
     @Environment(\.colorScheme) private var colorScheme
@@ -1345,10 +1379,9 @@ struct LaneColorButton: View {
 
     var body: some View {
         Button { showing = true } label: {
-            Rectangle()
+            Self.shape
                 .fill(LaneStyle.color(lane, session.document.lanes))
-                .frame(width: 3)
-                .frame(width: 8, alignment: .leading)
+                .frame(width: Self.width)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
         }

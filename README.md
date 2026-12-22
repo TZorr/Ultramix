@@ -135,7 +135,7 @@ unless you ask it to.
   once in the background, a second or two per song, with a Swift port of
   Signalsmith Stretch, and kept in the cache; until it is ready the clip plays
   unshifted, and a bounce waits for it.
-- **Stems** — the arrow beside M and S expands a lane: under each clip a row
+- **Stems** — the arrow on a lane's colour edge expands it: under each clip a row
   each for its drums, bass, vocals and everything else, with the stem's own
   waveform. Every automation tool works in a stem row as in the clip's own -
   a fade on the vocals alone, a low-pass on the drums, pan on the bass - and
