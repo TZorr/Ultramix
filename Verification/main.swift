@@ -6044,6 +6044,126 @@ section("crates: the file round-trips and refuses a newer format") {
     check((try? Crates(data: Data(newer.utf8))) == nil, "a newer format is not read as an older one")
 }
 
+// MARK: - Shortcuts
+
+section("shortcuts: every action has a place, a name and a key of its own") {
+    let grouped = ShortcutAction.groups.flatMap(\.actions)
+    check(grouped.count == ShortcutAction.allCases.count && Set(grouped).count == grouped.count,
+          "each action is in one group of the settings, once")
+    check(Set(ShortcutAction.allCases.map(\.title)).count == ShortcutAction.allCases.count, "no two share a name")
+    let map = ShortcutMap()
+    var owner: [KeyCombo: ShortcutAction] = [:]
+    for action in ShortcutAction.allCases {
+        check(action.standard.count <= ShortcutMap.slots, "\(action): no more keys than there are places")
+        for combo in action.standard {
+            check(owner[combo] == nil, "\(combo.display) is a key of \(action) and of \(String(describing: owner[combo]))")
+            owner[combo] = action
+            check(map.action(for: combo) == action, "\(combo.display) triggers \(action)")
+            check(map.refusal(combo, for: action) == nil, "\(combo.display) could be given to \(action) by hand")
+        }
+        check(!action.needsCommand || action.isMenuItem, "\(action): a key that needs ⌘ is a menu's")
+    }
+    for kind in AutomationKind.allCases {
+        check(ShortcutAction.deleting(kind).title.lowercased().contains(kind.menuName.lowercased()), "\(kind) has its own delete")
+    }
+    check(KeyCombo("m", command: true, control: true).display == "⌃⌘M", "modifiers in the menus' order")
+}
+
+section("shortcuts: one key, one action") {
+    var map = ShortcutMap()
+    check(map.keys(.split) == [KeyCombo("b"), KeyCombo("t", command: true)] && map.menuKey(.split) == KeyCombo("t", command: true),
+          "a plain key for the timeline, one with ⌘ for the menu")
+    check(map.assign(KeyCombo("m"), to: .deleteVolume) == .mute, "whoever had the key is named")
+    check(map.keys(.deleteVolume) == [KeyCombo("m")] && map.keys(.mute) == [KeyCombo("m", command: true, control: true)],
+          "it goes over, and the other key stays")
+    check(map.action(for: KeyCombo("m")) == .deleteVolume, "and triggers the new action")
+    map.assign(KeyCombo("k"), to: .split, replacing: KeyCombo("b"))
+    check(map.keys(.split) == [KeyCombo("k"), KeyCombo("t", command: true)] && map.action(for: KeyCombo("b")) == nil,
+          "a key is replaced in its place")
+    map.assign(KeyCombo("j"), to: .split)
+    check(map.keys(.split).count == ShortcutMap.slots, "never more than the places")
+    check(map.assign(KeyCombo("k"), to: .split) == nil && map.keys(.split).first == KeyCombo("k"), "its own key again changes nothing")
+    let before = map
+    for combo in [KeyCombo("q", command: true), KeyCombo("c", command: true), KeyCombo("escape")] {
+        map.assign(combo, to: .deletePan)
+        check(map == before && map.refusal(combo, for: .deletePan) != nil, "\(combo.display) stays the system's")
+    }
+    map.assign(KeyCombo("s"), to: .save)
+    check(map == before, "a menu command takes no key without ⌘")
+    check(map.refusal(KeyCombo("c", command: true, shift: true), for: .deletePan) == nil, "⇧⌘C is free")
+
+    let data = try! JSONEncoder().encode(map)
+    check((try? JSONDecoder().decode(ShortcutMap.self, from: data)) == map, "stored and read back")
+    map.reset(.mute)
+    check(map.keys(.mute) == ShortcutAction.mute.standard && map.keys(.deleteVolume).isEmpty, "reset takes its key back")
+    check(!map.isChanged(.mute) && !map.isChanged(.deleteVolume) && map.isChanged(.split), "only what differs is kept")
+    map.remove(KeyCombo("space"), from: .play)
+    check(map.keys(.play).isEmpty && map.isChanged(.play), "no key at all is a choice, too")
+    map.reset(.play)
+    map.reset(.split)
+    check(map == ShortcutMap(), "all reset: nothing left to store")
+}
+
+section("clip automation: one kind deleted, the others left") {
+    var doc = MixDocument(laneCount: 3)
+    let a = try! doc.addClip(trackID: trackA, grid: testGrid, lane: 0, startBeat: 0, grids: grids)
+    let b = try! doc.addClip(trackID: trackB, grid: gridB, lane: 1, startBeat: 0, grids: grids)
+    for id in [a, b] {
+        for kind in AutomationKind.allCases {
+            doc.addAutomationNode(clip: id, kind: kind, beat: 20, value: kind.restValue, grids: grids)
+            doc.addGesture(AutomationGesture(kind: kind, start: 40, end: 44, shape: .sine, period: 2, low: 0, high: 1),
+                           clip: id, grids: grids)
+        }
+        doc.addAutomationNode(clip: id, part: .bass, kind: .lowPass, beat: 20, value: 0.5, grids: grids)
+        doc.addAutomationNode(clip: id, part: .bass, kind: .volume, beat: 20, value: -6, grids: grids)
+    }
+    let full = doc
+    for kind in AutomationKind.allCases {
+        var one = full
+        try! one.removeAutomation(kind, onClips: [a])
+        let left = AutomationKind.allCases.filter { one.clips[0].automation.has($0) }
+        check(left == AutomationKind.allCases.filter { $0 != kind }, "\(kind): points and movements of it, nothing else")
+        check(one.clips[0].parts == full.clips[0].parts && one.clips[1] == full.clips[1], "\(kind): not the stems, not other clips")
+    }
+    var stem = full
+    try! stem.removeAutomation(.lowPass, onClips: [a], part: .bass)
+    check(!stem.clips[0].parts[.bass].automation.has(.lowPass) && stem.clips[0].parts[.bass].automation.has(.volume)
+          && stem.clips[0].automation == full.clips[0].automation, "a stem's row: that stem's alone")
+    var folded = full
+    try! folded.removeAutomation(.lowPass, onClips: [a, b], wholeLanes: [0])
+    check(!folded.clips[0].parts[.bass].automation.has(.lowPass) && !folded.clips[0].automation.has(.lowPass),
+          "on a folded lane its stems' too")
+    check(folded.clips[1].parts[.bass].automation.has(.lowPass) && !folded.clips[1].automation.has(.lowPass),
+          "on an expanded one the clip's own row only")
+    var onlyStem = full
+    try! onlyStem.removeAutomation(.lowPass, onClips: [a])
+    check(!onlyStem.hasAutomation(.lowPass, onClips: [a]) && onlyStem.hasAutomation(.lowPass, onClips: [a], wholeLanes: [0])
+          && onlyStem.hasAutomation(.lowPass, onClips: [a], part: .bass), "what is found is what would go")
+    var locked = full
+    locked.setLocked(a, true)
+    let before = locked
+    check((try? locked.removeAutomation(.pan, onClips: [a])) == nil && locked == before, "a locked clip says so")
+    try! locked.removeAutomation(.pan, onClips: [a, b])
+    check(locked.clips[0] == before.clips[0] && !locked.clips[1].automation.has(.pan), "and is passed over beside another")
+}
+
+section("transition bars: a clip's bar nearest to a beat") {
+    var doc = MixDocument(laneCount: 3)
+    let a = try! doc.addClip(trackID: trackA, grid: testGrid, beatmix: .beats16, grids: grids)
+    let b = try! doc.addClip(trackID: trackB, grid: gridB, beatmix: .beats16, grids: grids)
+    let c = try! doc.addClip(trackID: trackA, grid: testGrid, beatmix: .beats16, grids: grids)
+    let marks = doc.placedMarks(grids)
+    check(marks.count == 2, "two transitions: \(marks.count)")
+    guard marks.count == 2 else { return }
+    check(doc.mark(ofClip: a, near: 0, grids: grids)?.ref == marks[0].ref
+          && doc.mark(ofClip: a, near: 1e6, grids: grids)?.ref == marks[0].ref, "the first clip has only the first, wherever asked")
+    check(doc.mark(ofClip: c, near: 0, grids: grids)?.ref == marks[1].ref, "the last only the last")
+    check(doc.mark(ofClip: b, near: marks[0].end + 1, grids: grids)?.ref == marks[0].ref
+          && doc.mark(ofClip: b, near: marks[1].start - 1, grids: grids)?.ref == marks[1].ref, "the middle one the nearer of both")
+    try! doc.removeMark(marks[0].ref, grids: grids)
+    check(doc.mark(ofClip: a, near: 0, grids: grids) == nil, "none left once it is deleted")
+}
+
 // MARK: - Summary
 
 print("\(checks) checks, \(failures) failed")

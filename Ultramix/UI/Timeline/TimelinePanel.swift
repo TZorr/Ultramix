@@ -60,6 +60,11 @@ struct TimelinePanel: View {
     @State private var hoveredMark: MarkRef?
     /// The clip under the pointer, for the context menu.
     @State private var hoveredClip: UUID?
+    /// The stem row under the pointer, in an expanded lane.
+    @State private var hoveredPart: Stem?
+    /// That clip's transition nearest to the pointer: what Delete Transition
+    /// in its menu means.
+    @State private var hoveredClipMark: PlacedMark?
     @State private var zoomBase: Double?
     /// The wheel's state - a reference, so that tracking the pointer does not
     /// redraw the timeline on every move.
@@ -76,11 +81,17 @@ struct TimelinePanel: View {
     /// under each other they would need twice the lowest lane height.
     static let headerWidth: CGFloat = 180
 
-    private final class WheelState {
+    fileprivate final class WheelState {
+        /// The canvas as AppKit has it, to place a click on it, and what
+        /// finds out what lies at a point of it.
+        weak var canvas: NSView?
+        var look: ((CGPoint) -> Void)?
         /// Where the pointer is over the timeline, in view coordinates; nil
         /// when it is elsewhere.
         var pointer: CGPoint?
         var monitor: Any?
+        /// The window the timeline is in, for the keys it takes with ⌘.
+        weak var window: NSWindow?
         /// The beat under the pointer, held between quick wheel events.
         var anchor: (beat: Double, point: CGPoint, time: Date)?
         /// Set just before a wheel zoom, taken by the zoom's onChange.
@@ -166,6 +177,7 @@ struct TimelinePanel: View {
                             .gesture(dragGesture(layout, snapshot))
                             .simultaneousGesture(magnifyGesture)
                             .onContinuousHover { phase in hover(phase, layout, snapshot) }
+                            .background(CanvasSpace(wheel: wheel) { p in hover(.active(p), layout, snapshot) })
                             .contextMenu { canvasMenu }
                             .dropDestination(for: String.self) { items, location in
                                 drop(items, at: location, layout)
@@ -215,8 +227,14 @@ struct TimelinePanel: View {
         .onAppear {
             guard wheel.monitor == nil else { return }
             // Local monitors are called on the main thread, as the view is.
-            wheel.monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
-                wheelZoom(event)
+            wheel.monitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .keyDown, .rightMouseDown, .leftMouseDown]) { event in
+                switch event.type {
+                case .keyDown: return commandKey(event)
+                case .rightMouseDown, .leftMouseDown:
+                    if Self.opensMenu(event) { pickForMenu(event) }
+                    return event
+                default: return wheelZoom(event)
+                }
             }
         }
         .onDisappear {
@@ -224,47 +242,109 @@ struct TimelinePanel: View {
             wheel.monitor = nil
             wheel.pointer = nil
         }
-        .onKeyPress(.space) {
-            session.togglePlay()
-            return .handled
-        }
-        // ⌫ arrives as U+007F while `.delete` is U+0008, so it never
-        // matches on its own; ⌦ (U+F728) matches `.deleteForward`.
-        .onKeyPress(keys: [.delete, .deleteForward, KeyEquivalent("\u{7F}")]) { press in
-            // A picked transition bar goes first: picking it let go of the clips.
-            if session.selectedMark != nil {
-                session.removeSelectedMark()
-                return .handled
-            }
-            return press.modifiers.contains(.option) ? deleteClipAutomation() : deleteSelected()
-        }
-        .onKeyPress(.home) {
-            session.seek(toBeat: 0)
-            return .handled
-        }
-        .onKeyPress(keys: [.tab]) { press in cycleTool(press.modifiers.contains(.shift) ? -1 : 1) }
-        .onKeyPress(characters: CharacterSet(charactersIn: "+-"), phases: [.down, .repeat]) { press in
-            zoomStep(press.characters == "+" ? 1.5 : 1 / 1.5)
-        }
-        .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
-            let direction = press.key == .leftArrow ? -1 : 1
-            if press.modifiers.contains(.option) { return nudge(direction) }
-            return scroll(direction, page: press.modifiers.contains(.shift))
+        // Every key of the timeline goes through the shortcuts as they are
+        // set (Settings › Shortcuts). Here, on the view, and not in the menu
+        // bar, so they act only while the timeline has the focus.
+        .onKeyPress(phases: [.down, .repeat]) { press in
+            guard let event = NSApp.currentEvent, event.type == .keyDown,
+                  let action = shortcut(event) else { return .ignored }
+            // A held key does it once, unless holding it means going on.
+            guard press.phase == .down || action.repeats else { return .handled }
+            return run(action)
         }
         .onChange(of: tool) {
             automationSelection = nil
             marquee = nil
         }
-        .onKeyPress(characters: CharacterSet(charactersIn: "bBlLmMeE"), phases: .down) { press in
-            switch press.characters.lowercased() {
-            case "b": session.splitSelection(atBeat: session.playheadBeat())
-            case "e": session.toggleBeatgrid()
-            case "l": session.toggleLoopSelection()
-            case "m": session.toggleMuteSelection()
-            default: return .ignored
+    }
+
+    private func shortcut(_ event: NSEvent) -> ShortcutAction? {
+        guard var combo = KeyCombo(event: event) else { return nil }
+        let map = ShortcutStore.shared.map
+        if let action = map.action(for: combo) { return action }
+        // The key of + on a keyboard that has it with ⇧, pressed without.
+        guard combo.key == "=" else { return nil }
+        combo.key = "+"
+        return map.action(for: combo)
+    }
+
+    /// A key with ⌘ given to an action without an item in the menu bar -
+    /// zoom, a tool, the stems. Those work wherever the focus is, as the
+    /// menus' do, except while something is being typed or a sheet is open.
+    private func commandKey(_ event: NSEvent) -> NSEvent? {
+        guard event.modifierFlags.contains(.command), let window = event.window, window === wheel.window,
+              window.attachedSheet == nil, NSApp.modalWindow == nil, !(window.firstResponder is NSText),
+              let action = shortcut(event), !action.isMenuItem else { return event }
+        if !event.isARepeat || action.repeats { _ = run(action) }
+        return nil
+    }
+
+    /// What a key does on the timeline; `.ignored` where there is nothing
+    /// for it to act on.
+    private func run(_ action: ShortcutAction) -> KeyPress.Result {
+        switch action {
+        case .play: session.togglePlay()
+        case .goToStart: session.seek(toBeat: 0)
+        case .recordKnobs:
+            guard !session.isLive else { return .ignored }
+            session.isRecording.toggle()
+        case .split: session.splitSelection(atBeat: session.playheadBeat())
+        case .duplicate:
+            guard !session.selection.isEmpty else { return .ignored }
+            session.duplicateSelection()
+        case .loop: session.toggleLoopSelection()
+        case .mute: session.toggleMuteSelection()
+        case .delete:
+            // A picked transition bar goes first: picking it let go of the clips.
+            if session.selectedMark != nil {
+                session.removeSelectedMark()
+                return .handled
             }
-            return .handled
+            return deleteSelected()
+        case .deleteAutomation:
+            if session.selectedMark != nil {
+                session.removeSelectedMark()
+                return .handled
+            }
+            return deleteClipAutomation()
+        case .deleteVolume: session.deleteSelectionAutomation(.volume)
+        case .deletePan: session.deleteSelectionAutomation(.pan)
+        case .deleteLowPass: session.deleteSelectionAutomation(.lowPass)
+        case .deleteHighPass: session.deleteSelectionAutomation(.highPass)
+        case .deleteTransition:
+            guard let mark = session.transitionToDelete else { return .ignored }
+            session.deleteTransition(mark.ref)
+        case .applyTransition:
+            guard session.document.clips.count > 1 else { return .ignored }
+            session.autoCrossfade()
+        case .nudgeLeft: return nudge(-1)
+        case .nudgeRight: return nudge(1)
+        case .editBeatgrid: session.toggleBeatgrid()
+        case .separateStems:
+            let tracks = session.selectedTracks.filter {
+                library.track($0)?.stems?.isCurrent != true && library.separating[$0] == nil
+            }
+            guard !tracks.isEmpty else { return .ignored }
+            library.separate(tracks)
+        case .deleteStems: session.selectedTracks.forEach(library.deleteStems)
+        case .toolClips: session.tool = .clips
+        case .toolVolume: session.tool = .volume
+        case .toolPan: session.tool = .pan
+        case .toolLowPass: session.tool = .lowPass
+        case .toolHighPass: session.tool = .highPass
+        case .nextTool: return cycleTool(1)
+        case .previousTool: return cycleTool(-1)
+        case .zoomIn: return zoomStep(1.5)
+        case .zoomOut: return zoomStep(1 / 1.5)
+        case .scrollLeft: return scroll(-1, page: false)
+        case .scrollRight: return scroll(1, page: false)
+        case .pageLeft: return scroll(-1, page: true)
+        case .pageRight: return scroll(1, page: true)
+        // The menu bar's alone: their keys always have ⌘.
+        case .mixTab, .liveTab, .undo, .redo, .newMix, .openMix, .save, .saveAs, .bounce, .addTracks, .scanFiles:
+            return .ignored
         }
+        return .handled
     }
 
     /// Delete removes what the current tool has selected: automation in an
@@ -403,6 +483,10 @@ struct TimelinePanel: View {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
                 if drag == nil {
+                    // The press that opens the menu reaches this gesture as
+                    // well, but its release goes to the menu: a drag begun
+                    // here would never end, and nothing hovered be seen.
+                    guard !Self.opensMenu(NSApp.currentEvent) else { return }
                     focused = true
                     heldOrder = layout.laneOrder
                     drag = begin(at: value.startLocation, layout, snapshot)
@@ -825,20 +909,101 @@ struct TimelinePanel: View {
     }
 
     /// What a right-click offers: the transition bar under the pointer, or
-    /// the clip's stems - separating its song is asked for here, or by a
-    /// click in its stem rows, never done by expanding a lane.
+    /// the clip - in an expanded lane the stem - under it: mute, the
+    /// automation drawn on it kind by kind, its transition, and its stems.
+    /// Separating its song is asked for here, or by a click in its stem
+    /// rows, never done by expanding a lane.
+    ///
+    /// A right-click selects what it means (`pickForMenu`), as every item
+    /// here does again, so the keys shown beside the items do the same.
     @ViewBuilder
     private var canvasMenu: some View {
         if hoveredMark != nil {
             markMenu
         } else if let id = hoveredClip, let clip = session.document.clips.first(where: { $0.id == id }) {
+            let ids = menuClips(id)
+            let part = ids.count == 1 ? hoveredPart : nil
+            let muted = part.map { clip.parts[$0].muted } ?? clip.muted
+            let name = part.map { $0.name.capitalized } ?? (ids.count == 1 ? "Clip" : "Clips")
+            Button("\(muted ? "Unmute" : "Mute") \(name)") {
+                pickClip(id, part)
+                session.toggleMuteSelection()
+            }
+            .menuShortcut(.mute)
+            Divider()
+            ForEach(AutomationKind.allCases) { kind in
+                Button("Delete \(kind.menuName)") {
+                    pickClip(id, part)
+                    session.deleteSelectionAutomation(kind)
+                }
+                .menuShortcut(.deleting(kind))
+                .disabled(clip.locked || !session.hasAutomation(kind, clips: ids, part: part))
+            }
+            // Always the whole clip, its stems included, as ⌥⌫ does - on a
+            // stem row that has to be said.
+            Button(part == nil ? "Delete All Automation" : "Delete All Automation of the Clip") {
+                pickClip(id, part)
+                session.deleteSelectionAutomation()
+            }
+            // In an automation tool ⌥⌫ means the selected points.
+            .menuShortcut(.deleteAutomation, when: tool == .clips)
+            .disabled(!session.document.clips.contains {
+                ids.contains($0.id) && !$0.locked && (!$0.automation.isEmpty || $0.parts.hasAutomation)
+            })
+            Divider()
+            Button(hoveredClipMark.map { "Delete Transition “\($0.title)”" } ?? "Delete Transition") {
+                if let mark = hoveredClipMark { session.deleteTransition(mark.ref) }
+            }
+            // The key goes by the playhead, the menu by the pointer.
+            .menuShortcut(.deleteTransition, when: hoveredClipMark == nil || hoveredClipMark?.ref == session.transitionToDelete?.ref)
+            .disabled(hoveredClipMark.map(\.locked) ?? true)
+            Divider()
             let separated = library.track(clip.trackID)?.stems?.isCurrent == true
             let separating = library.separating[clip.trackID] != nil
             Button(separating ? "Separating Stems…" : "Separate Stems") { library.separate([clip.trackID]) }
+                .menuShortcut(.separateStems, when: ids.count == 1)
                 .disabled(separated || separating)
             Button("Delete Stems") { library.deleteStems(clip.trackID) }
+                .menuShortcut(.deleteStems, when: ids.count == 1)
                 .disabled(!separated && !separating)
         }
+    }
+
+    /// The clips a right-click on this one means: all that are selected when
+    /// it is one of them, otherwise it alone.
+    private func menuClips(_ id: UUID) -> Set<UUID> {
+        session.selection.contains(id) ? session.selection : [id]
+    }
+
+    private func pickClip(_ id: UUID, _ part: Stem?) {
+        let ids = menuClips(id)
+        if session.selection != ids { session.selection = ids }
+        session.selectedMark = nil
+        session.selectedPart = ids.count == 1 ? part : nil
+    }
+
+    /// A right-click, or a click with ⌃.
+    private static func opensMenu(_ event: NSEvent?) -> Bool {
+        guard let event else { return false }
+        return switch event.type {
+        case .rightMouseDown, .rightMouseDragged, .rightMouseUp: true
+        case .leftMouseDown: event.modifierFlags.contains(.control)
+        default: false
+        }
+    }
+
+    /// A right-click selects the clip, or its stem, before its menu opens.
+    /// What is under it comes from where it is, not from the last movement
+    /// reported: none is while a menu is open or the content scrolls away
+    /// under the pointer, and the menu would delete from the clip before.
+    private func pickForMenu(_ event: NSEvent) {
+        guard let canvas = wheel.canvas, event.window === canvas.window else { return }
+        let point = canvas.convert(event.locationInWindow, from: nil)
+        guard canvas.bounds.contains(point) else { return }
+        wheel.look?(point)
+        guard hoveredMark == nil, let id = hoveredClip else { return }
+        pickClip(id, hoveredPart)
+        focused = true
     }
 
     /// Right-click on a bar: write another style there, or delete it.
@@ -856,6 +1021,7 @@ struct TimelinePanel: View {
                 pick(ref)
                 session.removeSelectedMark()
             }
+            .menuShortcut(.delete)
         }
     }
 
@@ -894,7 +1060,12 @@ struct TimelinePanel: View {
     }
 
     private func hover(_ phase: HoverPhase, _ layout: TimelineLayout, _ snapshot: TimelineSnapshot) {
-        if case .active(let p) = phase { wheel.pointer = p } else { wheel.pointer = nil }
+        if case .active(let p) = phase {
+            wheel.pointer = p
+            wheel.window = NSApp.currentEvent?.window ?? wheel.window
+        } else {
+            wheel.pointer = nil
+        }
         guard drag == nil else { return }
         guard case .active(let p) = phase else {
             hoveredMark = nil
@@ -904,6 +1075,10 @@ struct TimelinePanel: View {
         }
         let overClip = layout.lane(atY: p.y).flatMap { clipHit(at: p, lane: $0, layout, snapshot) }?.id
         if hoveredClip != overClip { hoveredClip = overClip }
+        let overPart = overClip == nil ? nil : layout.lane(atY: p.y).flatMap { layout.part(atY: p.y, lane: $0) }
+        if hoveredPart != overPart { hoveredPart = overPart }
+        let clipMark = overClip.flatMap { session.document.mark(ofClip: $0, near: layout.beat(p.x), grids: session.grids) }
+        if hoveredClipMark != clipMark { hoveredClipMark = clipMark }
         let overMark = layout.transitionRect.contains(p) ? markHit(at: p, layout, snapshot) : nil
         if hoveredMark != overMark?.ref { hoveredMark = overMark?.ref }
         if layout.transitionRect.contains(p) {
@@ -1552,5 +1727,24 @@ struct LaneToggle: View {
                 .background(RoundedRectangle(cornerRadius: 4).fill(on ? tint : Color.secondary.opacity(0.15)))
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Lies behind the canvas, exactly as large, and draws nothing: it turns a
+/// click's place in the window into a point on the canvas.
+private struct CanvasSpace: NSViewRepresentable {
+    let wheel: TimelinePanel.WheelState
+    let look: (CGPoint) -> Void
+
+    final class Space: NSView {
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> Space { Space() }
+
+    func updateNSView(_ view: Space, context: Context) {
+        wheel.canvas = view
+        wheel.look = look
     }
 }

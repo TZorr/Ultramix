@@ -83,7 +83,7 @@ struct UltramixApp: App {
             SettingsView(library: model.library)
         }
         .windowResizability(.contentSize)
-        .defaultSize(width: 460, height: 560)
+        .defaultSize(width: SettingsView.width, height: 600)
     }
 }
 
@@ -113,10 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 }
 
-/// The menus. Every clip command carries a Command-key shortcut: a plain
-/// letter as a menu key equivalent would fire while typing a tempo into a
-/// text field. The plain keys - Space, Tab, B, L, M, + and −, Delete, the arrows - live on
-/// the timeline itself, where they only act while it has focus. Everything
+/// The menus. They take their keys from ShortcutStore, and only those with ⌘:
+/// a plain letter as a menu key equivalent would fire while typing a tempo
+/// into a text field, and ⌥⌫ would take delete-word away from it. The keys
+/// without ⌘ live on the timeline itself (TimelinePanel), where they only act
+/// while it has focus. Everything
 /// that needs a mix is disabled while the working-directory picker shows.
 struct MixCommands: Commands {
     let model: AppModel
@@ -139,12 +140,12 @@ struct MixCommands: Commands {
             Button("New Mix") {
                 if let session, FilePanels.confirmDiscard(session) { session.newMix() }
             }
-            .keyboardShortcut("n")
+            .menuBarKey(.newMix)
             .disabled(!mixMode)
             Button("Open…") {
                 if let session { FilePanels.open(session) }
             }
-            .keyboardShortcut("o")
+            .menuBarKey(.openMix)
             .disabled(!mixMode)
             // The mixes in the working directory's Mixes folder, newest first:
             // where nearly every mix lives, one pick away. A folder's contents
@@ -164,12 +165,12 @@ struct MixCommands: Commands {
             Button("Add Tracks to Library…") {
                 if let library = model.library { FilePanels.importTracks(library) }
             }
-            .keyboardShortcut("i", modifiers: [.command, .shift])
+            .menuBarKey(.addTracks)
             .disabled(model.library == nil)
             // Deliberately not disabled without a working directory: this is
             // what you do before there is one.
             Button("Scan Files for BPM…") { openWindow(id: UltramixApp.scannerWindow) }
-                .keyboardShortcut("b", modifiers: [.command, .shift])
+                .menuBarKey(.scanFiles)
             // With nothing selected it writes the whole library, the way
             // Auto Crossfade fades every transition.
             Button(model.library?.selection.isEmpty ?? true ? "Write BPM to All Files" : "Write BPM to Selected Files") {
@@ -189,22 +190,22 @@ struct MixCommands: Commands {
         CommandGroup(replacing: .saveItem) {
             // A live set is never saved or bounced.
             Button("Save") { if let session { FilePanels.save(session) } }
-                .keyboardShortcut("s")
+                .menuBarKey(.save)
                 .disabled(!mixMode)
             Button("Save As…") { if let session { FilePanels.saveAs(session) } }
-                .keyboardShortcut("s", modifiers: [.command, .shift])
+                .menuBarKey(.saveAs)
                 .disabled(!mixMode)
             Divider()
             Button("Bounce Mix…") { session?.showBounce = true }
-                .keyboardShortcut("b")
+                .menuBarKey(.bounce)
                 .disabled(!mixMode || session?.document.clips.isEmpty ?? true)
         }
         CommandGroup(replacing: .undoRedo) {
             Button("Undo") { session?.undo() }
-                .keyboardShortcut("z")
+                .menuBarKey(.undo)
                 .disabled(!(session?.canUndo ?? false))
             Button("Redo") { session?.redo() }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .menuBarKey(.redo)
                 .disabled(!(session?.canRedo ?? false))
         }
         CommandMenu("Clip") {
@@ -212,21 +213,26 @@ struct MixCommands: Commands {
                 Button("Split at Playhead") {
                     if let session { session.splitSelection(atBeat: session.playheadBeat()) }
                 }
-                .keyboardShortcut("t")
+                .menuBarKey(.split)
                 Button("Duplicate") { session?.duplicateSelection() }
-                    .keyboardShortcut("d")
+                    .menuBarKey(.duplicate)
                 Button("Loop") { session?.toggleLoopSelection() }
-                    .keyboardShortcut("l")
+                    .menuBarKey(.loop)
                 Button(session?.selectedPart != nil ? "Mute Stem" : "Mute Clip") { session?.toggleMuteSelection() }
-                    .keyboardShortcut("m", modifiers: [.command, .control])
+                    .menuBarKey(.mute)
                 Divider()
                 Button("Delete") { session?.deleteSelection() }
-                    .keyboardShortcut(.delete, modifiers: .command)
-                // No ⌥⌫ equivalent here: a menu key fires before any view
-                // sees it, so it would take delete-word away from the text
-                // fields, and delete clip automation in the Volume tool where
-                // ⌥⌫ means the selected points. The timeline handles ⌥⌫.
-                Button("Delete Clip Automation") { session?.deleteSelectionAutomation() }
+                    .menuBarKey(.delete)
+                Menu("Delete Automation") {
+                    ForEach(AutomationKind.allCases) { kind in
+                        Button(kind.menuName) { session?.deleteSelectionAutomation(kind) }
+                            .menuBarKey(.deleting(kind))
+                            .disabled(session.map { !$0.hasAutomation(kind, clips: $0.selection, part: $0.selectedPart) } ?? true)
+                    }
+                    Divider()
+                    Button("All Automation of the Clip") { session?.deleteSelectionAutomation() }
+                        .menuBarKey(.deleteAutomation)
+                }
             }
             .disabled(session?.selection.isEmpty ?? true)
             Divider()
@@ -237,7 +243,7 @@ struct MixCommands: Commands {
                                  && !$0.beatgridHidden } ?? false ? "Hide Beatgrid" : "Edit Beatgrid…") {
                 session?.beatgridButton()
             }
-            .keyboardShortcut("e")
+            .menuBarKey(.editBeatgrid)
             .disabled(session?.beatgridTarget == nil)
             Divider()
             // Outside the group: with nothing selected they write every
@@ -246,8 +252,13 @@ struct MixCommands: Commands {
                    + (session?.selection.isEmpty ?? true && session?.selectedMark == nil ? " to All Transitions" : "")) {
                 session?.autoCrossfade()
             }
-            .keyboardShortcut("x", modifiers: [.command, .shift])
+            .menuBarKey(.applyTransition)
             .disabled((session?.document.clips.count ?? 0) < 2)
+            Button("Delete Transition") {
+                if let session, let mark = session.transitionToDelete { session.deleteTransition(mark.ref) }
+            }
+            .menuBarKey(.deleteTransition)
+            .disabled(session?.transitionToDelete.map(\.locked) ?? true)
             Menu("Transition") {
                 if let session {
                     ForEach(TransitionStyle.allCases) { style in
@@ -261,20 +272,21 @@ struct MixCommands: Commands {
         }
         CommandMenu("Transport") {
             Button("Play / Pause") { session?.togglePlay() }
+                .menuBarKey(.play)
                 .disabled(session == nil)
             Button("Go to Start") { session?.seek(toBeat: 0) }
+                .menuBarKey(.goToStart)
                 .disabled(session == nil)
-            // A menu key, not a key handler on the timeline: it has to
-            // work wherever the focus is, the beatgrid editor included, and
-            // ⌘R takes nothing from a text field.
+            // A menu key as it comes, so it works wherever the focus is, the
+            // beatgrid editor included, and takes nothing from a text field.
             Toggle("Record Knobs", isOn: Binding(get: { session?.isRecording ?? false },
                                                  set: { session?.isRecording = $0 }))
-                .keyboardShortcut("r")
+                .menuBarKey(.recordKnobs)
                 .disabled(session == nil || session?.isLive == true)
             Divider()
             ForEach(AppTab.allCases) { tab in
                 Toggle(tab.title, isOn: Binding(get: { model.tab == tab }, set: { _ in model.tab = tab }))
-                    .keyboardShortcut(tab == .mix ? "1" : "2")
+                    .menuBarKey(tab == .mix ? .mixTab : .liveTab)
                     .disabled(model.session == nil)
             }
         }

@@ -123,6 +123,21 @@ nonisolated extension MixDocument {
         return result.sorted { $0.start < $1.start }
     }
 
+    /// The transition bar of a clip nearest to a beat - a clip in the middle
+    /// of a mix has one at either end. A bar is a clip's when it is stored on
+    /// it or when the clip is one of the two it leads between.
+    func mark(ofClip id: UUID, near beat: Double, grids: GridLookup) -> PlacedMark? {
+        placedMarks(grids).filter { mark in
+            if mark.ref.clip == id { return true }
+            guard let t = transition(over: mark.start, mark.end, grids: grids) else { return false }
+            return t.outgoing == id || t.incoming == id
+        }.min { distance($0, beat) < distance($1, beat) }
+    }
+
+    private func distance(_ mark: PlacedMark, _ beat: Double) -> Double {
+        max(mark.start - beat, beat - mark.end, 0)
+    }
+
     func hasMark(_ ref: MarkRef) -> Bool {
         clips.contains { $0.id == ref.clip && $0.automation.transitions.contains { $0.id == ref.id } }
     }

@@ -603,6 +603,41 @@ final class MixSession {
         perform { try $0.removeAutomation(onClips: ids) }
     }
 
+    /// The lanes on which a clip is one thing, its stems included.
+    private var foldedLanes: Set<Int> { Set(document.lanes.indices).subtracting(expandedLanes) }
+
+    /// Deletes one kind of automation from the selected clips, or from the
+    /// stem row picked on the one selected; one undo step.
+    func deleteSelectionAutomation(_ kind: AutomationKind) {
+        let (ids, part, folded) = (selection, selectedPart, foldedLanes)
+        guard !ids.isEmpty else { return }
+        perform { try $0.removeAutomation(kind, onClips: ids, part: part, wholeLanes: folded) }
+    }
+
+    /// Whether these clips - or this stem of them - have automation of a
+    /// kind to delete.
+    func hasAutomation(_ kind: AutomationKind, clips ids: Set<UUID>, part: Stem?) -> Bool {
+        document.hasAutomation(kind, onClips: ids, part: part, wholeLanes: foldedLanes)
+    }
+
+    /// The bar a Delete Transition key means: the one picked, or that of the
+    /// one selected clip nearest to the playhead.
+    var transitionToDelete: PlacedMark? {
+        if let ref = selectedMark { return document.placedMarks(grids).first { $0.ref == ref } }
+        guard selection.count == 1, let id = selection.first else { return nil }
+        return document.mark(ofClip: id, near: playheadBeat(), grids: grids)
+    }
+
+    func deleteTransition(_ ref: MarkRef) {
+        let grids = grids
+        perform { try $0.removeMark(ref, grids: grids) }
+    }
+
+    /// The songs of the selected clips.
+    var selectedTracks: Set<UUID> {
+        Set(document.clips.filter { selection.contains($0.id) }.map(\.trackID))
+    }
+
     /// Writes a transition over the overlaps of the selected clips, or over
     /// every transition in the mix when nothing is selected. One undo step.
     /// A style given here becomes the one ⇧⌘X applies next.

@@ -58,6 +58,16 @@ struct ClipDrawItem {
 
     /// The rows it draws automation in: its own, and its stems' when expanded.
     var rows: [Stem?] { expanded ? [nil] + Stem.allCases.map { $0 } : [nil] }
+
+    /// The kinds of automation a row has anything drawn of. On a folded lane
+    /// the clip is one thing, its stems' automation included - which nothing
+    /// else would show there.
+    func drawnKinds(_ part: Stem?) -> [AutomationKind] {
+        AutomationKind.allCases.filter { kind in
+            automation(part).has(kind)
+                || (part == nil && !expanded && Stem.allCases.contains { parts[$0].automation.has(kind) })
+        }
+    }
 }
 
 /// A step, sine or triangle being dragged out, before it is committed.
@@ -500,8 +510,12 @@ enum TimelineDrawing {
         // vanish into it.
         if clip.outOfRange { title = "⚠︎ " + title }
         let label = clip.locked ? Text("\(Image(systemName: "lock.fill")) \(title)") : Text(title)
-        inner.draw(label.font(.system(size: 11, weight: .semibold)),
-                   at: CGPoint(x: max(rect.minX, 0) + 6, y: rect.minY + 2), anchor: .topLeading)
+        let titleEnd = automationBadges(&inner, clip.drawnKinds(nil), left: max(rect.minX, 0) + 6,
+                                        right: min(rect.maxX, size.width) - 4, top: rect.minY + 3)
+        var titled = inner
+        titled.clip(to: Path(CGRect(x: rect.minX, y: rect.minY, width: max(0, titleEnd - rect.minX), height: rect.height)))
+        titled.draw(label.font(.system(size: 11, weight: .semibold)),
+                    at: CGPoint(x: max(rect.minX, 0) + 6, y: rect.minY + 2), anchor: .topLeading)
 
         stemBadges(&inner, clip, rect, size)
 
@@ -549,6 +563,8 @@ enum TimelineDrawing {
                 }
                 context.draw(Text(label).strikethrough(part.muted).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary),
                              at: origin, anchor: .topLeading)
+                automationBadges(&context, clip.drawnKinds(stem), left: origin.x + 40,
+                                 right: min(rect.maxX, size.width) - 4, top: box.minY + 2)
             }
         }
         context.stroke(lines, with: .color(color.opacity(0.35)), lineWidth: 0.5)
@@ -559,6 +575,32 @@ enum TimelineDrawing {
             ?? (clip.separated ? "Loading the stems…" : "Click to separate into stems")
         context.draw(Text(note).font(.system(size: 10)).foregroundStyle(.secondary),
                      at: CGPoint(x: max(rect.minX, 0) + 60, y: (first.minY + last.maxY) / 2), anchor: .leading)
+    }
+
+    /// VOL PAN LPF HPF at the right of a clip's title, or of a stem's row: the
+    /// kinds of automation drawn there, in every tool, since each tool shows
+    /// only its own curve. Where they do not fit, one dot says that there is
+    /// some. Returns where the title has to end.
+    @discardableResult
+    private static func automationBadges(_ context: inout GraphicsContext, _ kinds: [AutomationKind],
+                                         left: CGFloat, right: CGFloat, top: CGFloat) -> CGFloat {
+        guard !kinds.isEmpty, right - left >= 6 else { return right }
+        let (width, gap): (CGFloat, CGFloat) = (24, 3)
+        let total = CGFloat(kinds.count) * (width + gap) - gap
+        guard right - left >= total + 24 else {
+            let dot = CGRect(x: right - 7, y: top + 2, width: 7, height: 7)
+            context.fill(Path(ellipseIn: dot), with: .color(.black.opacity(0.6)))
+            context.fill(Path(ellipseIn: dot.insetBy(dx: 1, dy: 1)), with: .color(.white))
+            return dot.minX - 3
+        }
+        var box = CGRect(x: right - total, y: top, width: width, height: 12)
+        for kind in kinds {
+            context.fill(Path(roundedRect: box, cornerRadius: 3), with: .color(.black.opacity(0.6)))
+            context.draw(Text(kind.shortName).font(.system(size: 8.5, weight: .bold)).foregroundStyle(Color.white),
+                         at: CGPoint(x: box.midX, y: box.midY))
+            box.origin.x += width + gap
+        }
+        return right - total - 4
     }
 
     /// D B V O under a folded clip's title while one of its stems is silent,
@@ -633,8 +675,8 @@ enum TimelineDrawing {
                                    _ snapshot: TimelineSnapshot, _ layout: TimelineLayout) {
         for kind in AutomationKind.allCases {
             let active = snapshot.tool.kind == kind
-            // In the clip tool only a drawn volume curve is shown, faintly:
-            // enough to see that a fade is there without cluttering.
+            // In the clip tool only a drawn volume curve is shown, without
+            // its points; the other kinds are named in the clip's title.
             guard active || (snapshot.tool == .clips && kind == .volume) else { continue }
             for clip in snapshot.clips {
                 for part in clip.rows {
@@ -717,8 +759,10 @@ enum TimelineDrawing {
             if x >= x1 { break }
             x = min(x + 2, x1)
         }
-        inner.stroke(path, with: .color(active ? Color.primary.opacity(0.85) : color.opacity(0.55)),
-                     lineWidth: active ? 1.6 : 1)
+        // On the background's colour first: over a waveform the line alone,
+        // in whatever colour, was lost.
+        inner.stroke(path, with: .color(Color(nsColor: .windowBackgroundColor).opacity(0.7)), lineWidth: 4)
+        inner.stroke(path, with: .color(Color.primary.opacity(active ? 0.95 : 0.85)), lineWidth: 1.6)
 
         guard active else { return }
         let radius: CGFloat = part == nil ? 4 : 3

@@ -55,6 +55,26 @@ nonisolated enum AutomationKind: String, Codable, Sendable, CaseIterable, Identi
         }
     }
 
+    /// As a clip's title row has it, where there is room for three letters.
+    var shortName: String {
+        switch self {
+        case .volume: "VOL"
+        case .pan: "PAN"
+        case .lowPass: "LPF"
+        case .highPass: "HPF"
+        }
+    }
+
+    /// In a menu: "Delete Volume".
+    var menuName: String {
+        switch self {
+        case .volume: "Volume"
+        case .pan: "Pan"
+        case .lowPass: "LPF"
+        case .highPass: "HPF"
+        }
+    }
+
     var isFilter: Bool { self == .lowPass || self == .highPass }
 
     /// The filter position `Biquad.design` takes: negative is low-pass,
@@ -212,6 +232,18 @@ nonisolated struct ClipAutomation: Codable, Sendable, Equatable {
         case .lowPass: lowPass
         case .highPass: highPass
         }
+    }
+
+    /// Whether anything of a kind is drawn here: points or a movement.
+    func has(_ kind: AutomationKind) -> Bool {
+        !nodes(kind).isEmpty || gestures.contains { $0.kind == kind }
+    }
+
+    /// Takes everything of one kind off, and leaves the other kinds and the
+    /// transition bars.
+    mutating func remove(_ kind: AutomationKind) {
+        setNodes(kind, [])
+        gestures.removeAll { $0.kind == kind }
     }
 
     /// Sorts by beat and keeps the given order among nodes on the same beat:

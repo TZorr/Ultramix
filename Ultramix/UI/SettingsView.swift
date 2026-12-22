@@ -2,11 +2,11 @@
 //  SettingsView.swift
 //  Ultramix
 //
-//  The settings window (⌘,): appearance, which beat analyser new songs get,
-//  the optional loudness target, whether imports are copied, where the mix and
-//  auditioning are heard, which MIDI controller turns the lane knobs, and how
-//  much decoded audio the cache keeps. They belong to the Mac, not to a
-//  working directory.
+//  The settings window (⌘,), in tabs: Appearance; Audio - where the mix and
+//  auditioning are heard, and the loudness target; MIDI - which controller
+//  turns the lane knobs; Library - what imports do, the audio cache, and which
+//  beat analyser new songs get; Shortcuts (ShortcutsTab.swift). They belong to
+//  the Mac, not to a working directory.
 //
 //  The one setting that is also a piece of work sits here too: keeping every
 //  song decoded fills the cache with the whole library, so it asks first with
@@ -45,6 +45,7 @@ struct SettingsView: View {
     /// before anything is decoded. `plan` is counted when the box is ticked,
     /// not while the window draws: it stats every file in the Cache folder.
     @State private var askFill = false
+    @AppStorage("settingsTab") private var tab: Tab = .appearance
     @State private var plan: Library.CacheFillPlan?
     private var audioDevices = AudioDevices.shared
     private var midi = MIDIControllerInput.shared
@@ -129,9 +130,82 @@ struct SettingsView: View {
         }
     }
 
+    /// The tabs, in the order they are shown; the last one looked at opens
+    /// again.
+    private enum Tab: String, CaseIterable {
+        case appearance, audio, midi, library, shortcuts
+
+        var title: String { self == .midi ? "MIDI" : rawValue.capitalized }
+
+        var symbol: String {
+            switch self {
+            case .appearance: "paintpalette"
+            case .audio: "speaker.wave.2"
+            case .midi: "pianokeys"
+            case .library: "music.note.list"
+            case .shortcuts: "keyboard"
+            }
+        }
+    }
+
+    /// The tabs as a row of their own. A TabView puts them in this window's
+    /// title bar, where five do not fit beside the window buttons: they all
+    /// went behind a "»".
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(Tab.allCases, id: \.self) { item in
+                Button { tab = item } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: item.symbol)
+                            .font(.system(size: 16))
+                            .frame(height: 20)
+                        Text(item.title).font(.caption)
+                    }
+                    .foregroundStyle(tab == item ? Color.accentColor : Color.secondary)
+                    .frame(width: 84, height: 46)
+                    .background(tab == item ? Color.primary.opacity(0.1) : .clear, in: .rect(cornerRadius: 8))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(tab == item ? .isSelected : [])
+            }
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+    }
+
+    static let width: CGFloat = 520
+
     var body: some View {
+        VStack(spacing: 0) {
+            tabBar
+            Divider()
+            switch tab {
+            case .appearance: appearanceTab
+            case .audio: audioTab
+            case .midi: midiTab
+            case .library: libraryTab
+            case .shortcuts: ShortcutsTab()
+            }
+        }
+        .alert("Keep every song decoded?", isPresented: $askFill) {
+            Button("Keep Decoded") {
+                keepDecoded = true
+                library?.fillCache()
+            }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text(warning)
+        }
+        // Each tab scrolls rather than growing the window: it opens at a
+        // height that fits the screen, and can be made taller.
+        .frame(width: Self.width)
+        .frame(minHeight: 360, idealHeight: 600, maxHeight: .infinity)
+    }
+
+    private var appearanceTab: some View {
         Form {
-            Section("Appearance") {
+            Section("Window") {
                 Picker("Appearance", selection: $appearance) {
                     ForEach(AppAppearance.allCases) { option in
                         Text(option.label).tag(option)
@@ -157,7 +231,9 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
 
+            Section("Timeline") {
                 lookSlider("Clip Fill", $clipFill, in: TimelineLook.clipFillRange)
                 lookSlider("Grid Strength", $gridStrength, in: TimelineLook.gridStrengthRange)
                 lookSlider("Lane Tint", $laneTint, in: TimelineLook.laneTintRange, decimals: 1)
@@ -194,7 +270,9 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+            }
 
+            Section("Library") {
                 Picker("Library Text", selection: $libraryText) {
                     ForEach(LibraryText.allCases) { Text($0.title).tag($0) }
                 }
@@ -204,15 +282,42 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .formStyle(.grouped)
+    }
 
-            Section("Beat Detection") {
-                Picker("Analyser", selection: $beatAlgorithm) {
-                    ForEach(BeatAlgorithm.allCases) { option in
-                        Text(option.title).tag(option)
+    private var audioTab: some View {
+        Form {
+            Section("Audio Output") {
+                let routing = AudioRouting.current()
+                let used = routing.device(in: audioDevices.devices) ?? audioDevices.systemDefault
+                let pairs = AudioRouting.pairCount(channels: used?.channels ?? 2)
+                Picker("Interface", selection: outputDevice) {
+                    Text("System Output" + (audioDevices.systemDefault.map { " (\($0.name))" } ?? "")).tag("")
+                    ForEach(audioDevices.devices, id: \.uid) { device in
+                        Text(device.name).tag(device.uid)
+                    }
+                    if routing.isMissing(in: audioDevices.devices) {
+                        Text("\(outputDeviceName.isEmpty ? "Interface" : outputDeviceName) (not connected)").tag(outputDeviceUID)
                     }
                 }
-                .pickerStyle(.segmented)
-                Text("For new imports and Analyse Again; existing grids are kept.")
+                Picker("Main Mix", selection: $mainPair) {
+                    ForEach(0..<max(pairs, mainPair + 1), id: \.self) { pair in
+                        Text(AudioRouting.pairLabel(pair, names: used?.channelNames ?? [])).tag(pair)
+                    }
+                }
+                Picker("Audition", selection: $auditionPair) {
+                    ForEach(0..<max(pairs, auditionPair + 1), id: \.self) { pair in
+                        Text(AudioRouting.pairLabel(pair, names: used?.channelNames ?? [])).tag(pair)
+                    }
+                }
+                if routing.isMissing(in: audioDevices.devices) {
+                    Text("\(outputDeviceName.isEmpty ? "The interface" : outputDeviceName) is not connected - playing through the system output.")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text("Different outputs: audition in the headphones while the mix plays on.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -240,8 +345,46 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .formStyle(.grouped)
+    }
 
-            Section("Library") {
+    private var midiTab: some View {
+        Form {
+            Section("MIDI Controller") {
+                if midi.sources.isEmpty {
+                    Text("No MIDI inputs found.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(midi.sources) { source in
+                    Toggle(source.name, isOn: Binding(get: { midi.isChosen(source) },
+                                                      set: { midi.setController(source, on: $0) }))
+                }
+                HStack {
+                    if let error = midi.lastError {
+                        Text(error).font(.caption).foregroundStyle(.orange)
+                    }
+                    Spacer()
+                    Button("Rescan") { midi.refresh() }
+                }
+                ForEach(0..<LaneKnobMath.slotCount, id: \.self) { slot in
+                    KnobSettingsRow(slot: slot)
+                }
+                Text("Two knobs per lane, heard while playing, never bounced.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .formStyle(.grouped)
+        // Learn armed here and forgotten would take the next knob turned,
+        // whenever that is, as its address.
+        .onDisappear { knobs.cancelLearn() }
+    }
+
+    private var libraryTab: some View {
+        Form {
+            Section("Songs") {
                 Toggle("Copy imported songs into the working directory", isOn: $copyOnImport)
                 Text("Off: songs are read where they lie and must stay there.")
                     .font(.caption)
@@ -280,8 +423,6 @@ struct SettingsView: View {
                 }
             }
 
-            // Directly under the option that lifts it, so it is plain what
-            // the greying out is about.
             Section("Audio Cache") {
                 Picker("Keep up to", selection: $cacheLimitGB) {
                     ForEach(AudioCacheLimit.choicesGB, id: \.self) { gigabytes in
@@ -297,89 +438,20 @@ struct SettingsView: View {
             }
             .disabled(keepDecoded)
 
-            Section("Audio Output") {
-                let routing = AudioRouting.current()
-                let used = routing.device(in: audioDevices.devices) ?? audioDevices.systemDefault
-                let pairs = AudioRouting.pairCount(channels: used?.channels ?? 2)
-                Picker("Interface", selection: outputDevice) {
-                    Text("System Output" + (audioDevices.systemDefault.map { " (\($0.name))" } ?? "")).tag("")
-                    ForEach(audioDevices.devices, id: \.uid) { device in
-                        Text(device.name).tag(device.uid)
-                    }
-                    if routing.isMissing(in: audioDevices.devices) {
-                        Text("\(outputDeviceName.isEmpty ? "Interface" : outputDeviceName) (not connected)").tag(outputDeviceUID)
+            Section("Beat Detection") {
+                Picker("Analyser", selection: $beatAlgorithm) {
+                    ForEach(BeatAlgorithm.allCases) { option in
+                        Text(option.title).tag(option)
                     }
                 }
-                Picker("Main Mix", selection: $mainPair) {
-                    ForEach(0..<max(pairs, mainPair + 1), id: \.self) { pair in
-                        Text(AudioRouting.pairLabel(pair, names: used?.channelNames ?? [])).tag(pair)
-                    }
-                }
-                Picker("Audition", selection: $auditionPair) {
-                    ForEach(0..<max(pairs, auditionPair + 1), id: \.self) { pair in
-                        Text(AudioRouting.pairLabel(pair, names: used?.channelNames ?? [])).tag(pair)
-                    }
-                }
-                if routing.isMissing(in: audioDevices.devices) {
-                    Text("\(outputDeviceName.isEmpty ? "The interface" : outputDeviceName) is not connected - playing through the system output.")
-                        .font(.caption)
-                        .foregroundStyle(.orange)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text("Different outputs: audition in the headphones while the mix plays on.")
+                .pickerStyle(.segmented)
+                Text("For new imports and Analyse Again; existing grids are kept.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Section("MIDI Controller") {
-                if midi.sources.isEmpty {
-                    Text("No MIDI inputs found.")
-                        .foregroundStyle(.secondary)
-                }
-                ForEach(midi.sources) { source in
-                    Toggle(source.name, isOn: Binding(get: { midi.isChosen(source) },
-                                                      set: { midi.setController(source, on: $0) }))
-                }
-                HStack {
-                    if let error = midi.lastError {
-                        Text(error).font(.caption).foregroundStyle(.orange)
-                    }
-                    Spacer()
-                    Button("Rescan") { midi.refresh() }
-                }
-                ForEach(0..<LaneKnobMath.slotCount, id: \.self) { slot in
-                    KnobSettingsRow(slot: slot)
-                }
-                Text("Two knobs per lane, heard while playing, never bounced.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            Section {
-                Text("Every setting is explained in Help › Settings (⌘?).")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
-        .alert("Keep every song decoded?", isPresented: $askFill) {
-            Button("Keep Decoded") {
-                keepDecoded = true
-                library?.fillCache()
-            }
-            Button("Cancel", role: .cancel) { }
-        } message: {
-            Text(warning)
-        }
-        // Learn armed here and forgotten would take the next knob turned,
-        // whenever that is, as its address.
-        .onDisappear { knobs.cancelLearn() }
-        // Scrolls rather than growing with every section: it opens at a
-        // height that fits the screen, and can be made taller.
-        .frame(width: 460)
-        .frame(minHeight: 320, idealHeight: 560, maxHeight: .infinity)
     }
 }
 

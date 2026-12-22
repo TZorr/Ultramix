@@ -138,7 +138,7 @@ struct HelpView: View {
                 ("Incl. ½× and 2×", "Also list tracks whose half or double tempo is in the BPM range - a 62 BPM track for 122-125."),
                 ("Around Selection", "Set the BPM range to ±2 BPM about the selected track's tempo and switch it on."),
                 ("↑ ↓", "Step through the list; while a preview plays, each track is auditioned as you reach it."),
-                ("Play (bottom)", "Preview the selected track; the slider seeks. Auditioning pauses the mix - unless Settings › Audio Output gives Audition an output of its own (headphones), where it plays beside the mix and the live set."),
+                ("Play (bottom)", "Preview the selected track; the slider seeks. Auditioning pauses the mix - unless Settings › Audio gives Audition an output of its own (headphones), where it plays beside the mix and the live set."),
                 ("Right-click", "No Transition, Beatmix 4 to 64 (see Timeline and Clips › Beatmix), At Playhead: Beatmix 4 to 64 (one track), Edit Beatgrid…, Correct BPM…, Analyse Again (with the analyser chosen in Settings), Write BPM to File, Separate Stems / Delete Stems (see Timeline and Clips › Stems), Remove from Library."),
                 ("Key", "The key the analysis hears, as its Camelot code and name (8A Am): the same number, or one either side with the same letter, mixes in key. Dimmed where another key fits almost as well. Click the header to sort round the wheel. It is an estimate - check by ear."),
                 ("Right-click the header", "Show or hide columns: BPM, Time, Key, LUFS (the whole song's loudness, before any trim or gain) and Type (the file format). Drag a header to reorder, drag its edge to resize. Ultramix remembers the layout on this Mac."),
@@ -193,6 +193,8 @@ struct HelpView: View {
                 ("Drag in empty space", "Nothing - no rectangle, and the playhead stays."),
                 ("Click or drag the ruler", "Move the playhead."),
                 ("Click a lane's colour bar", "Choose the lane's colour from one of seven palettes - Classic, Standard, Pastel, Bold, Earthy, Neon, Grays -, from those used last, or any other from the colour well. Automatic goes back to the colour the lane has by its place; Automatic colours says which palette those come from, for the whole mix. Both are saved with the mix and undoable."),
+                ("Right-click a clip or a stem row", "Selects it and offers Mute, Delete Volume, Delete Pan, Delete LPF, Delete HPF, Delete All Automation, Delete Transition, Separate Stems and Delete Stems, each with its key on the right (Settings › Shortcuts). On a stem row the automation deleted is that stem's; on a folded lane the clip's and its stems'; on an expanded lane the clip's own. Delete All Automation always means the whole clip with its stems. With several clips selected it applies to all of them. Delete Transition takes the clip's bar nearest the pointer. What is greyed out has nothing to delete."),
+                ("Volume line, VOL PAN LPF HPF", "Every clip shows its volume as a line over the waveform. The small labels at the right of its title - or of a stem row - name the automation drawn there, whichever tool is chosen; a dot stands for them where there is no room."),
                 ("Pinch", "Zoom."),
                 ("Mouse wheel", "Zoom around the pointer: away from you zooms in, towards you out. ⇧ with the wheel scrolls sideways, as before; on a trackpad a sideways swipe scrolls, an up or down swipe zooms."),
             ])
@@ -281,7 +283,7 @@ struct HelpView: View {
         VStack(alignment: .leading, spacing: 14) {
             HelpText("Open the beatgrid editor from the library (**Edit Beatgrid…** at the bottom, or right-click › Edit Beatgrid…), from a clip (double-click it, or **Edit Beatgrid…** in the inspector), or with **⌘E** (Clip › Edit Beatgrid…), which opens the clip or the library track you picked last - a track not yet in the mix too - and pressed again folds the drawer away and back. It opens as a drawer under the timeline, so the mix stays in sight; drag the bar on its top edge to make it taller. **E**, ⌘E, or dragging the top edge well down folds it to a one-line bar that keeps the track, the mark and the span - click the bar or press E again to bring it back. **Done** or Escape closes it.")
             HelpText("The drawer's header names the track, the analyser and how confident it was (the dot is green from 80 %, yellow from 50 %, red below), and whether the grid was **edited by hand**. Every change is saved as a correction at once and the mix follows. The **Analysis** menu runs the analysis again near the mix's tempo or near the track's - this replaces the correction - opens Correct BPM…, or with **Revert to Analysis** goes back to the grid as analysed.")
-            HelpText("**Analyser (Settings › Beat Detection).** *Beat This!* is the default: it runs a neural network (Beat This!, CPJKU, small model, MIT) that decides the tempo, whether a beat is on or off the beat, and bar one; the kick fit of the Ultramix analysis then places the lines. *Ultramix* is the app's own analysis on its own, without the network. The choice applies to songs imported afterwards, to right-click › Analyse Again and to the **Analysis** menu's Re-analyse; songs already analysed keep their grid. The drawer's header names the analyser that made the grid.")
+            HelpText("**Analyser (Settings › Library).** *Beat This!* is the default: it runs a neural network (Beat This!, CPJKU, small model, MIT) that decides the tempo, whether a beat is on or off the beat, and bar one; the kick fit of the Ultramix analysis then places the lines. *Ultramix* is the app's own analysis on its own, without the network. The choice applies to songs imported afterwards, to right-click › Analyse Again and to the **Analysis** menu's Re-analyse; songs already analysed keep their grid. The drawer's header names the analyser that made the grid.")
             HelpKeys([
                 ("Click", "Select the nearest gridline (yellow). **Play** starts on it, and ← → step a beat. Play stops the timeline."),
                 ("Cycle", "With a stretch marked, Play goes round it until stopped. While it plays, ← → move the stretch's start a beat, ⌥← ⌥→ its end; with ⇧ a bar. The loop follows at once."),
@@ -322,21 +324,11 @@ struct HelpView: View {
 
     private var settings: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HelpText("Ultramix › Settings… (⌘,). The settings belong to this Mac, not to a working directory: the same drive on another Mac does not repaint the app there, nor play its mixes at another level.")
+            HelpText("Ultramix › Settings… (⌘,), in five tabs: **Appearance**, **Audio** (Audio Output, Loudness), **MIDI**, **Library** (Songs, Audio Cache, Beat Detection) and **Shortcuts**. The tab used last opens again. The settings belong to this Mac, not to a working directory: the same drive on another Mac does not repaint the app there, nor play its mixes at another level.")
             HelpHeading("Appearance")
             HelpText("System, light or dark, and the accent colour. Ultramix draws the tempo curve, the selection rectangle and everything selected with this colour, and tints its own controls with it. The menu bar and the system's own panels keep the system colour. With Transparent window switched off, the library, the inspector, the toolbar and the bars are drawn solid, so what lies behind the window no longer tints them.")
             HelpText("**Clip Fill**, **Grid Strength** and **Lane Tint** set how solid the timeline draws its clips' background, its bar and beat lines, and each lane's colour behind its clips. Less fill lets the grid show through and the waveform stand out; it ends at 75 %, because the waveform has the clip's own colour. A Lane Tint of 0 % leaves the lanes neutral. Default puts these three back.")
             HelpText("**Selected Clips** is the colour of a selected clip's border: the accent - the default -, its lane's, or one of your own; the clip itself keeps its lane's colour. **Library Text** writes the library's songs and the Apple Music list in the system's size or smaller, with lower rows.")
-            HelpHeading("Beat Detection")
-            HelpText("Used for songs imported from now on and for Analyse Again. Beat This!, the default, is a neural network (CPJKU, small model) that decides the tempo, the beat and bar one; Ultramix's kick fit then places the lines. It answers the musical questions - half or double tempo, on or off the beat, which beat is the one - that the kick fit alone cannot. Songs already analysed keep their grid, and a grid corrected by hand is never replaced.")
-            HelpHeading("Loudness")
-            HelpText("Each clip plays at the target's integrated loudness, −30 to −5 LUFS, measured over the part of its song it plays. The gain − / + buttons then shift a clip from the target, and Match is off. The gains in the mix are kept: switch this off and they play as before. A bounce made on this Mac uses it; the mix file does not store it.")
-            HelpHeading("Library")
-            HelpText("On, every song is copied into the Audio folder: the working directory holds everything, and the drive works on another Mac. Off, songs outside the working directory are read where they lie - no second copy when they are on the same drive already. They must stay there then: their decoded audio is given back under the cache limit and decoded again from the original, and the permission to read them belongs to this Mac. A song moved on the same drive is still found. The import panel can change this for one import; songs already imported stay as they are.")
-            HelpText("**Keep every song decoded** takes the cache limit away: every song is decoded to 32-bit float once and kept, so nothing is decoded and nothing is given back while the music plays - the steadiest playback the drive allows. It applies to every song, copied or read where it lies. Switching it on decodes the whole library in one go, with a bar at the foot of the window and a Stop; it asks first and says how many songs and how many gigabytes. The song files themselves are never touched - the decoded audio is a bare stream of samples and carries no tags, so titles and tempos stay where they belong. Switching it off puts the chosen size back, and what is over it is given back as before.")
-            HelpHeading("Audio Cache")
-            HelpText("Every song is decoded once to 32-bit float for analysis and playback - about 10 MB a minute, eight times the song file - and kept in the working directory's Cache folder. Above the size chosen the songs used longest ago give their decoded audio back; it is decoded again, in under a second, when the mix, the live set or the library needs it. Songs in the open mix and live set are always kept, even above the limit. Waveforms and loudness stay either way.")
-            HelpText("The choice is greyed out while every song is kept decoded: nothing is given back then, so the size decides nothing.")
             HelpHeading("Audio Output")
             HelpKeys([
                 ("Interface", "The audio interface both outputs are on. System Output follows the output chosen in System Settings - the default."),
@@ -344,6 +336,8 @@ struct HelpView: View {
                 ("Audition", "The stereo pair for the library, the beatgrid editor and the BPM scanner - headphones, typically."),
             ])
             HelpText("On the same output nothing changes: an audition pauses the mix, and none plays over a running live set. On different outputs you audition in the headphones while the mix or the live set plays on; playing the mix no longer stops an audition. The mix and the live set still never play at once - both are on the main output. An interface that is unplugged falls back to the system output on 1–2 and is used again when it is back.")
+            HelpHeading("Loudness")
+            HelpText("Each clip plays at the target's integrated loudness, −30 to −5 LUFS, measured over the part of its song it plays. The gain − / + buttons then shift a clip from the target, and Match is off. The gains in the mix are kept: switch this off and they play as before. A bounce made on this Mac uses it; the mix file does not store it.")
             HelpHeading("MIDI Controller")
             HelpText("Every lane header has two knobs; Settings lists them for all six lanes a mix can have. Each one is a Low-Pass, High-Pass, Pan or Volume, chosen here or in its right-click menu, and shows the value 0…127 its controller sends. They act while the mix or the live set plays, on top of the clip automation - except while Rec is on, when they write it instead (see Automation); a bounce never hears them and a mix never stores them, and they start where they do nothing at every launch: Low-Pass and Volume at 127, High-Pass at 0, Pan at 64.")
             HelpKeys([
@@ -351,6 +345,21 @@ struct HelpView: View {
                 ("Learn", "Click Learn beside a knob, then move a control on the controller: its CC number and channel are the knob's from now on. A CC learned for one knob is taken from any other. The × forgets it."),
                 ("Function", "A knob that gets a new function starts where that function does nothing. The controller's own knob then jumps the first time it is moved."),
                 ("In the lane header", "Drag a knob up or down to turn it; double-click puts it back where it does nothing."),
+            ])
+            HelpHeading("Library")
+            HelpText("On, every song is copied into the Audio folder: the working directory holds everything, and the drive works on another Mac. Off, songs outside the working directory are read where they lie - no second copy when they are on the same drive already. They must stay there then: their decoded audio is given back under the cache limit and decoded again from the original, and the permission to read them belongs to this Mac. A song moved on the same drive is still found. The import panel can change this for one import; songs already imported stay as they are.")
+            HelpText("**Keep every song decoded** takes the cache limit away: every song is decoded to 32-bit float once and kept, so nothing is decoded and nothing is given back while the music plays - the steadiest playback the drive allows. It applies to every song, copied or read where it lies. Switching it on decodes the whole library in one go, with a bar at the foot of the window and a Stop; it asks first and says how many songs and how many gigabytes. The song files themselves are never touched - the decoded audio is a bare stream of samples and carries no tags, so titles and tempos stay where they belong. Switching it off puts the chosen size back, and what is over it is given back as before.")
+            HelpHeading("Audio Cache")
+            HelpText("Every song is decoded once to 32-bit float for analysis and playback - about 10 MB a minute, eight times the song file - and kept in the working directory's Cache folder. Above the size chosen the songs used longest ago give their decoded audio back; it is decoded again, in under a second, when the mix, the live set or the library needs it. Songs in the open mix and live set are always kept, even above the limit. Waveforms and loudness stay either way.")
+            HelpText("The choice is greyed out while every song is kept decoded: nothing is given back then, so the size decides nothing.")
+            HelpHeading("Beat Detection")
+            HelpText("Used for songs imported from now on and for Analyse Again. Beat This!, the default, is a neural network (CPJKU, small model) that decides the tempo, the beat and bar one; Ultramix's kick fit then places the lines. It answers the musical questions - half or double tempo, on or off the beat, which beat is the one - that the kick fit alone cannot. Songs already analysed keep their grid, and a grid corrected by hand is never replaced.")
+            HelpHeading("Shortcuts")
+            HelpText("Every action with its keys; the field on top searches names and keys. An action can have two: one with ⌘, which the menu bar shows and which works everywhere in the Mix tab, and one without, which works while the timeline has the focus. A few - deleting one kind of automation, for example - have none until you give them one.")
+            HelpKeys([
+                ("Click a key or +", "Then press the new key. ⌫ takes the key away, Esc leaves it as it was."),
+                ("A key in use", "Goes to the new action; the line at the bottom says which action has lost it. Keys that belong to macOS (⌘Q, ⌘C, ⌘V …) are refused."),
+                ("↺  /  Reset All", "Back to the keys Ultramix came with - of one action, or of all."),
             ])
         }
     }
@@ -372,7 +381,7 @@ struct HelpView: View {
             HelpText("The Live tab holds a set of its own beside the mix: the same timeline, the same beatmixes, and nothing piles up. It holds at most three clips, lets go of what has played, and is never saved.")
             HelpKeys([
                 ("Mix | Live  (⌘1 / ⌘2)", "Switch tabs with the toolbar switch or the Transport menu, at any time. Each tab keeps its own document; the live set plays on while you look at or edit the mix."),
-                ("One output", "While the live set plays, the mix cannot be played - both would be heard on the main output. Playing the live set pauses the mix. Tracks cannot be auditioned either, unless Audition has an output of its own in Settings › Audio Output: then you audition in the headphones while the set plays on."),
+                ("One output", "While the live set plays, the mix cannot be played - both would be heard on the main output. Playing the live set pauses the mix. Tracks cannot be auditioned either, unless Audition has an output of its own in Settings › Audio: then you audition in the headphones while the set plays on."),
                 ("Three clips", "The one playing and the ones waiting to its right - two during a beatmix, one waiting. A fourth is refused until the oldest has played; so is a split or a duplicate that would make four. Add as in a mix: a beatmix at the end, At Playhead, double-click, or drag onto a lane. At Playhead where nothing plays - stopped before the first track, or between two - adds the track at the end with the same beatmix."),
                 ("Auto (under the library)", "Whenever nothing waits in the set, the next track of the list as it is on screen - its sort, search and BPM range - goes in with a Beatmix 4 - one bar over the end of the playing track, so there is no pause - and the set never runs empty. It takes the one after the track added last, skips tracks in the set, and never starts a set by itself. Next: shows what it will take. At the end of the list it switches itself off. Off at every launch."),
                 ("BPM order", "Sorts the list by tempo, slowest first, so Auto goes up the tempo scale. Switching it off brings the previous sort back; clicking a column header switches it off."),
@@ -412,12 +421,13 @@ struct HelpView: View {
                 ("Cache", "Decoded audio, waveforms and loudness - safe to delete; it is rebuilt."),
             ])
             HelpText("**Eject an external drive before unplugging it.** Ultramix closes the working directory when the drive is ejected; pulling the cable while a mix is open can crash it.")
-            HelpText("Appearance, transparency, accent colour, the beat analyser and the loudness target are in Settings (⌘,) and stay with the Mac.")
+            HelpText("Appearance, transparency, accent colour, the beat analyser, the loudness target and the shortcuts are in Settings (⌘,) and stay with the Mac.")
         }
     }
 
     private var shortcuts: some View {
         VStack(alignment: .leading, spacing: 14) {
+            HelpText("These are the keys Ultramix comes with. Those of the transport, the timeline and the menus can be changed in **Settings › Shortcuts**; keys without ⌘ work while the timeline has the focus.")
             HelpHeading("Transport")
             HelpKeys([
                 ("Space", "Play / Pause"),

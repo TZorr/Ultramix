@@ -193,6 +193,34 @@ nonisolated extension MixDocument {
         }
     }
 
+    /// Removes one kind of automation - only the volume, say - from clips:
+    /// from one stem's row (`part`), or from the clips' own and, for clips
+    /// on a folded lane, their stems' as well: `wholeLanes` are the lanes on
+    /// which a clip is one thing. Locked clips as in `removeAutomation`.
+    mutating func removeAutomation(_ kind: AutomationKind, onClips ids: Set<UUID>, part: Stem? = nil,
+                                   wholeLanes: Set<Int> = []) throws {
+        let targets = clips.indices.filter { ids.contains(clips[$0].id) }
+        if !targets.isEmpty, targets.allSatisfy({ clips[$0].locked }) {
+            throw EditError(targets.count == 1 ? "The clip is locked." : "The selected clips are locked.")
+        }
+        for i in targets where !clips[i].locked {
+            editAutomation(i, part) { $0.remove(kind) }
+            guard part == nil, wholeLanes.contains(clips[i].lane) else { continue }
+            for stem in Stem.allCases { clips[i].parts[stem].automation.remove(kind) }
+        }
+    }
+
+    /// Whether `removeAutomation` of this kind would find anything.
+    func hasAutomation(_ kind: AutomationKind, onClips ids: Set<UUID>, part: Stem? = nil,
+                       wholeLanes: Set<Int> = []) -> Bool {
+        clips.contains { clip in
+            guard ids.contains(clip.id) else { return false }
+            if let part { return clip.parts[part].automation.has(kind) }
+            return clip.automation.has(kind)
+                || (wholeLanes.contains(clip.lane) && Stem.allCases.contains { clip.parts[$0].automation.has(kind) })
+        }
+    }
+
     // MARK: - Move
 
     /// Moves a clip to a new anchor and lane. The automation drawn on it goes

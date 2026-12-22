@@ -56,7 +56,7 @@ unless you ask it to.
   folders; a playlist from Music comes in as one of your own (a folder of
   them as a folder). A playlist lists its tracks in the order they came in
   until a column header sorts them, and Live's Auto plays it as listed.
-- **Two beat analysers** — Settings › Beat Detection. *Beat This!*, the
+- **Two beat analysers** — Settings › Library. *Beat This!*, the
   default, adds a neural network (small model, 8 MB, run on the Mac's own
   Neural Engine) that decides the tempo, whether a beat is on or off the
   beat and which beat is the one; the Ultramix kick fit then places the
@@ -168,10 +168,16 @@ unless you ask it to.
 - **Automation** — volume (fader taper), pan, low-pass and high-pass on each
   clip, as exact nodes or as drawn step/sine/triangle gestures. **Rec**
   records the lane knobs into the clip under the playhead while the mix
-  plays (Touch).
+  plays (Touch). The volume shows as a line over every waveform, and small
+  VOL, PAN, LPF and HPF labels on a clip or stem row name what is drawn
+  there, whichever tool is chosen. A right-click deletes one kind of it, all
+  of it, or the transition.
+- **Shortcuts** — Settings › Shortcuts lists every action with its keys, one
+  with ⌘ and one without; click a key and press another. Menus show the keys
+  as they are set.
 - **Lane knobs** — two knobs in every lane header, each a low-pass,
   high-pass, pan or volume, turned by mouse or by a MIDI controller
-  (Settings › MIDI Controller: pick the inputs, Learn a CC per knob). They
+  (Settings › MIDI: pick the inputs, Learn a CC per knob). They
   act on playback in the Mix and Live tabs, on top of the automation; a
   bounce never hears them and a mix never stores them.
 - **Live** — a tab of its own beside the mix (⌘1 / ⌘2) plays a set on the
@@ -219,7 +225,7 @@ working directory has its own library; app settings (appearance, zoom,
 bounce settings) stay on the Mac.
 
 The decoded audio in `Cache/` is about 10 MB per minute of music. It is kept
-under a size limit (**Settings › Audio Cache**, 5 GB by default): above it,
+under a size limit (**Settings › Library › Audio Cache**, 5 GB by default): above it,
 the songs used longest ago give their decoded audio back, and it is decoded
 again — in under a second — when a mix, the live set or the library needs
 it. Songs in the open mix and live set are always kept. A clip with a key

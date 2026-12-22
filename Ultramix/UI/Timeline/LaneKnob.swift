@@ -13,7 +13,7 @@
 //  so "127" - 22.7 points in that font - has room either side.
 //
 //  Drag up or down to turn it, double-click for neutral; the right-click menu
-//  has the function and Learn, as Settings › MIDI Controller does.
+//  has the function and Learn, as Settings › MIDI does.
 //
 
 import SwiftUI
