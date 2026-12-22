@@ -49,52 +49,25 @@ struct ClipInspector: View {
     }
 
     private func form(_ clip: Clip, _ track: Track) -> some View {
-        Form {
-            Section {
-                header(clip, track)
+        InspectorColumn {
+            header(clip, track)
+            switches(clip)
+            InspectorSection("Grid", key: "grid") {
+                grid(clip, track)
             }
-            Section("Grid") {
-                LabeledContent("Bar 1 at") {
-                    Text(barBeat(clip.anchorBeat)).monospacedDigit()
-                }
-                .help("Where the track's first downbeat sits on the timeline. ⌥← ⌥→ move the clip a beat.")
-                Toggle(isOn: Binding(get: { clip.locked },
-                                     set: { value in session.perform { $0.setLocked(clip.id, value) } })) {
-                    Label("Locked", systemImage: clip.locked ? "lock.fill" : "lock.open")
-                }
-                .help(clip.locked ? "Locked: the clip cannot be moved and its automation cannot be changed."
-                                  : "Lock the clip: its place and its automation")
-                beatgridButton(track)
-            }
-            Section("Tempo") {
+            InspectorSection("Tempo", subtitle: String(format: "Native %.2f BPM", track.bpm ?? 0), key: "tempo") {
                 tempo(clip, track)
             }
-            Section("Level") {
+            InspectorSection("Level", key: "level") {
                 level(clip)
             }
-            Section("Key") {
+            InspectorSection("Key", key: "key") {
                 key(clip, track)
             }
-            Section("Transition") {
+            InspectorSection("Transition", key: "transition") {
                 transition(clip)
             }
-            Section {
-                Toggle("Loop", isOn: Binding(get: { clip.looping },
-                                             set: { value in session.perform { $0.setLooping(clip.id, value) } }))
-                    .help("Repeat the clip's stretch for as long as the clip is drawn out (L)")
-                let part = session.selectedPart
-                Toggle(part.map { "Mute \($0.name.capitalized)" } ?? "Mute",
-                       isOn: Binding(get: { part.map { clip.parts[$0].muted } ?? clip.muted },
-                                     set: { value in
-                                         session.perform { document in
-                                             if let part { document.setPartMuted(clip.id, part, value) } else { document.setMuted(clip.id, value) }
-                                         }
-                                     }))
-                    .help(part.map { "Mute the \($0.name) of this clip" } ?? "Mute the clip (M)")
-            }
         }
-        .formStyle(.grouped)
-        .controlSize(.small)
     }
 
     // MARK: - Sections
@@ -123,15 +96,55 @@ struct ClipInspector: View {
         }
     }
 
-    /// The beatgrid of this clip's track: opens it, or with the drawer
-    /// already on it, folds the drawer away and back (E, ⌘E).
-    private func beatgridButton(_ track: Track) -> some View {
-        let showing = session.beatgridRequest?.id == track.id && !session.beatgridHidden
-        return Button(showing ? "Hide Beatgrid" : "Edit Beatgrid…") {
-            session.beatgridButton()
+    /// Lock, loop and mute, side by side.
+    private func switches(_ clip: Clip) -> some View {
+        let part = session.selectedPart
+        return HStack(spacing: 6) {
+            Toggle(isOn: Binding(get: { clip.locked },
+                                 set: { value in session.perform { $0.setLocked(clip.id, value) } })) {
+                switchLabel("Lock", clip.locked ? "lock.fill" : "lock.open")
+            }
+            .help(clip.locked ? "Locked: the clip cannot be moved and its automation cannot be changed."
+                              : "Lock the clip: its place and its automation")
+            Toggle(isOn: Binding(get: { clip.looping },
+                                 set: { value in session.perform { $0.setLooping(clip.id, value) } })) {
+                switchLabel("Loop", "repeat")
+            }
+            .help("Repeat the clip's stretch for as long as the clip is drawn out (L)")
+            Toggle(isOn: Binding(get: { part.map { clip.parts[$0].muted } ?? clip.muted },
+                                 set: { value in
+                                     session.perform { document in
+                                         if let part { document.setPartMuted(clip.id, part, value) } else { document.setMuted(clip.id, value) }
+                                     }
+                                 })) {
+                switchLabel(part.map { "Mute \($0.name.capitalized)" } ?? "Mute", "speaker.slash")
+            }
+            .help(part.map { "Mute the \($0.name) of this clip" } ?? "Mute the clip (M)")
+        }
+        .toggleStyle(.button)
+    }
+
+    private func switchLabel(_ title: String, _ symbol: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).imageScale(.small)
+            Text(title).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)
-        .help("Edit the beatgrid of \(track.displayName) in the drawer under the timeline (E, ⌘E)")
+    }
+
+    /// Where bar one sits, and the beatgrid of this clip's track: opens it,
+    /// or with the drawer already on it, folds the drawer away and back
+    /// (E, ⌘E).
+    private func grid(_ clip: Clip, _ track: Track) -> some View {
+        let showing = session.beatgridRequest?.id == track.id && !session.beatgridHidden
+        return InspectorRow("Bar 1 at") {
+            Text(barBeat(clip.anchorBeat)).monospacedDigit()
+                .help("Where the track's first downbeat sits on the timeline. ⌥← ⌥→ move the clip a beat.")
+            Button(showing ? "Hide Beatgrid" : "Edit Beatgrid…") {
+                session.beatgridButton()
+            }
+            .help("Edit the beatgrid of \(track.displayName) in the drawer under the timeline (E, ⌘E)")
+        }
     }
 
     /// The clip's tempo target.
@@ -141,14 +154,19 @@ struct ClipInspector: View {
         // Under a locked master the point's own tempo is kept but not heard;
         // changing it there would be an edit nobody can hear.
         let master = session.document.masterLocked ? session.document.masterBPM : nil
-        LabeledContent("Native") {
-            Text(String(format: "%.2f BPM", native)).monospacedDigit()
-        }
-        LabeledContent("At its point") {
-            BPMField(value: clip.targetBPM ?? native, fractionDigits: 2, width: 70) { value in
+        InspectorRow("At its point") {
+            BPMField(value: clip.targetBPM ?? native, fractionDigits: 2, width: 70, showsSet: false) { value in
                 session.perform { $0.setTargetBPM(clip.id, abs(value - native) < 0.0005 ? nil : value) }
             }
             .disabled(master != nil)
+            Button {
+                session.perform { $0.setTargetBPM(clip.id, nil) }
+            } label: {
+                Image(systemName: "arrow.uturn.backward").frame(width: 10, height: 10)
+            }
+            .disabled(clip.targetBPM == nil || master != nil)
+            .help("Use Native Tempo: let the mix reach the track's own tempo at this clip")
+            .accessibilityLabel("Use Native Tempo")
         }
         .help("The tempo the mix reaches at this clip's tempo point")
         if let master {
@@ -156,13 +174,7 @@ struct ClipInspector: View {
                   systemImage: "lock.fill")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-        } else {
-            Button("Use Native Tempo") {
-                session.perform { $0.setTargetBPM(clip.id, nil) }
-            }
-            .frame(maxWidth: .infinity)
-            .disabled(clip.targetBPM == nil)
-            .help("Let the mix reach the track's own tempo at this clip")
+                .fixedSize(horizontal: false, vertical: true)
         }
         if session.plan?.outOfRange.contains(clip.id) == true {
             Label("Tempo outside 0.5×–2× of the track", systemImage: "exclamationmark.triangle.fill")
@@ -228,16 +240,19 @@ struct ClipInspector: View {
     /// The transition over this clip's overlaps: which one, and Apply.
     @ViewBuilder
     private func transition(_ clip: Clip) -> some View {
-        Picker("Type", selection: Binding(get: { session.transitionStyle },
-                                          set: { session.transitionStyle = $0 })) {
-            ForEach(TransitionStyle.allCases) { Text($0.title).tag($0) }
+        HStack(spacing: 6) {
+            Picker("Type", selection: Binding(get: { session.transitionStyle },
+                                              set: { session.transitionStyle = $0 })) {
+                ForEach(TransitionStyle.allCases) { Text($0.title).tag($0) }
+            }
+            .labelsHidden()
+            .buttonSizing(.flexible)
+            .help("The transition Apply puts over this clip's overlaps with clips on other lanes")
+            Button("Apply") {
+                session.autoCrossfade()
+            }
+            .help("\(session.transitionStyle.title) over this clip's overlaps with clips on other lanes (⇧⌘X)")
         }
-        .help("The transition Apply puts over this clip's overlaps with clips on other lanes")
-        Button("Apply \(session.transitionStyle.title)") {
-            session.autoCrossfade()
-        }
-        .frame(maxWidth: .infinity)
-        .help("\(session.transitionStyle.title) over this clip's overlaps with clips on other lanes (⇧⌘X)")
     }
 
     /// While the song is being separated, how far that has got, and a
@@ -282,16 +297,16 @@ struct ClipInspector: View {
         let own = ClipLoudness.lufs(clip, grids, { profiles[$0] }, target: target)
         let reference = session.document.matchReference(for: clip.id, grids: grids)
         let referenceLUFS = reference.flatMap { ClipLoudness.lufs($0, grids, { profiles[$0] }) }
-        LabeledContent("Loudness") {
+        InspectorRow("Loudness") {
             Text(own.map { String(format: "%.1f LUFS", $0) } ?? "– LUFS").monospacedDigit()
+                .help("Integrated loudness of the part of the song this clip plays, with the gain it plays with. The lane's volume, pan and filters are not included.")
+            Button("Match") {
+                session.perform { $0.matchGain(clip.id, grids: grids, loudness: { profiles[$0] }) }
+            }
+            .disabled(own == nil || referenceLUFS == nil || target != nil || session.selectedPart != nil)
+            .help(matchHelp(reference, referenceLUFS))
+            .accessibilityLabel("Match Loudness")
         }
-        .help("Integrated loudness of the part of the song this clip plays, with the gain it plays with. The lane's volume, pan and filters are not included.")
-        Button("Match Loudness") {
-            session.perform { $0.matchGain(clip.id, grids: grids, loudness: { profiles[$0] }) }
-        }
-        .frame(maxWidth: .infinity)
-        .disabled(own == nil || referenceLUFS == nil || target != nil || session.selectedPart != nil)
-        .help(matchHelp(reference, referenceLUFS))
     }
 
     private func matchHelp(_ reference: Clip?, _ referenceLUFS: Double?) -> String {

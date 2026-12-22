@@ -43,6 +43,20 @@ nonisolated enum VolumeMove: String, CaseIterable, Identifiable, Codable, Sendab
         }
     }
 
+    /// For the inspector's narrow columns.
+    func shortTitle(incoming: Bool) -> String {
+        switch self {
+        case .none: "None"
+        case .equalPower: "Equal"
+        case .linear: "Linear"
+        case .late40: "Late 40 %"
+        case .late50: "Late 50 %"
+        case .late75: "Late 75 %"
+        case .quick: "Quick"
+        case .slow: incoming ? "Slow" : "Early"
+        }
+    }
+
     func value(_ t: Double, incoming: Bool) -> Double? {
         /// Outgoing: full until `hold`, then the equal-power fall over the
         /// rest. Incoming: silent until `hold`, then the equal-power rise.
@@ -79,6 +93,15 @@ nonisolated enum LowPassMove: String, CaseIterable, Identifiable, Codable, Senda
         }
     }
 
+    func shortTitle(incoming: Bool) -> String {
+        switch self {
+        case .none: "None"
+        case .gentle: "Gentle"
+        case .deep: "Deep"
+        case .quick: incoming ? "Late" : "Quick"
+        }
+    }
+
     func value(_ t: Double, incoming: Bool) -> Double? {
         let s = incoming ? 1 - t : t
         switch self {
@@ -102,6 +125,14 @@ nonisolated enum HighPassMove: String, CaseIterable, Identifiable, Codable, Send
         case .none: "None"
         case .gentle: incoming ? "Fill out gently" : "Thin gently"
         case .quick: incoming ? "Fill out late" : "Thin quickly"
+        }
+    }
+
+    func shortTitle(incoming: Bool) -> String {
+        switch self {
+        case .none: "None"
+        case .gentle: "Gentle"
+        case .quick: incoming ? "Late" : "Quick"
         }
     }
 
@@ -132,6 +163,16 @@ nonisolated enum PanMove: String, CaseIterable, Identifiable, Codable, Sendable 
         case .toRight: "Move to the right"
         case .fromLeft: "From the left to the centre"
         case .fromRight: "From the right to the centre"
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .none, .centre, .driftLeft, .driftRight: title
+        case .toLeft: "To left"
+        case .toRight: "To right"
+        case .fromLeft: "From left"
+        case .fromRight: "From right"
         }
     }
 

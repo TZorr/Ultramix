@@ -30,11 +30,9 @@ struct TransitionInspector: View {
     }
 
     private func form(_ mark: PlacedMark, _ transition: Transition?) -> some View {
-        Form {
-            Section {
-                header(mark, transition)
-            }
-            Section("Style") {
+        InspectorColumn {
+            header(mark, transition)
+            InspectorSection("Style", key: "style") {
                 Picker("Style", selection: Binding(
                     get: { StyleTag(mark.choice) },
                     set: { tag in choose(tag, mark) })) {
@@ -45,44 +43,44 @@ struct TransitionInspector: View {
                     Divider()
                     Text("Custom").tag(StyleTag.custom)
                 }
+                .labelsHidden()
+                .buttonSizing(.flexible)
+                .disabled(mark.locked)
                 .help("Writes this style over the bar's range, in place of what is there. Custom: choose the moves below, for the outgoing and the incoming track.")
                 Text(description(mark))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .disabled(mark.locked)
-            moveSections(mark, transition)
-                .disabled(mark.locked)
-            Section("Range") {
-                StepperRow(title: "Start", hint: "Step 1 beat · ⇧ 1 bar",
-                           decreaseLabel: "Start a beat earlier", increaseLabel: "Start a beat later") { direction, coarse in
-                    move(mark, start: mark.start + step(direction, coarse), end: mark.end)
-                } value: {
-                    StepperValue(text: Self.barBeat(mark.start), width: 64)
-                }
-                StepperRow(title: "End", hint: "Step 1 beat · ⇧ 1 bar",
-                           decreaseLabel: "End a beat earlier", increaseLabel: "End a beat later") { direction, coarse in
-                    move(mark, start: mark.start, end: mark.end + step(direction, coarse))
-                } value: {
-                    StepperValue(text: Self.barBeat(mark.end), width: 64)
-                }
-                LabeledContent("Length") {
-                    Text(Self.length(mark.end - mark.start)).monospacedDigit()
-                }
+            InspectorSection("Moves", key: "moves") {
+                moveGrid(mark, transition)
+                    .disabled(mark.locked)
             }
-            .disabled(mark.locked)
-            Section {
-                Button("Delete Transition", role: .destructive) {
-                    session.removeSelectedMark()
+            InspectorSection("Range", subtitle: Self.length(mark.end - mark.start), key: "range") {
+                Group {
+                    StepperRow(title: "Start",
+                               decreaseLabel: "Start a beat earlier", increaseLabel: "Start a beat later") { direction, coarse in
+                        move(mark, start: mark.start + step(direction, coarse), end: mark.end)
+                    } value: {
+                        StepperValue(text: Self.barBeat(mark.start), width: 64)
+                    }
+                    StepperRow(title: "End", hint: "Step 1 beat · ⇧ 1 bar",
+                               decreaseLabel: "End a beat earlier", increaseLabel: "End a beat later") { direction, coarse in
+                        move(mark, start: mark.start, end: mark.end + step(direction, coarse))
+                    } value: {
+                        StepperValue(text: Self.barBeat(mark.end), width: 64)
+                    }
                 }
-                .frame(maxWidth: .infinity)
                 .disabled(mark.locked)
-                .help("Removes the bar, and every volume, pan, low-pass and high-pass point inside its range on every lane (⌫). The curves either side stay.")
             }
+            Divider()
+            Button("Delete Transition", role: .destructive) {
+                session.removeSelectedMark()
+            }
+            .frame(maxWidth: .infinity)
+            .disabled(mark.locked)
+            .help("Removes the bar, and every volume, pan, low-pass and high-pass point inside its range on every lane (⌫). The curves either side stay.")
         }
-        .formStyle(.grouped)
-        .controlSize(.small)
     }
 
     private func header(_ mark: PlacedMark, _ transition: Transition?) -> some View {
@@ -171,45 +169,73 @@ struct TransitionInspector: View {
         session.applyToSelectedMark(.custom(changed))
     }
 
-    /// The moves by kind - volume, the two filters, pan - each with a row
-    /// for the outgoing and one for the incoming track.
-    @ViewBuilder
-    private func moveSections(_ mark: PlacedMark, _ transition: Transition?) -> some View {
+    /// The moves by kind - volume, the two filters, pan - each a row, with
+    /// the outgoing track's beside the incoming one's.
+    private func moveGrid(_ mark: PlacedMark, _ transition: Transition?) -> some View {
         let current = moves(mark)
         let out = trackName(transition?.outgoing)
         let into = trackName(transition?.incoming)
-        Section("Volume") {
-            moveRow("Out", help: out, value: current.outgoing.volume,
-                    title: { $0.title(incoming: false) }) { v in update(mark) { $0.outgoing.volume = v } }
-            moveRow("In", help: into, value: current.incoming.volume,
-                    title: { $0.title(incoming: true) }) { v in update(mark) { $0.incoming.volume = v } }
-        }
-        Section("Filter") {
-            moveRow("Low-pass out", help: out, value: current.outgoing.lowPass,
-                    title: { $0.title(incoming: false) }) { v in update(mark) { $0.outgoing.lowPass = v } }
-            moveRow("Low-pass in", help: into, value: current.incoming.lowPass,
-                    title: { $0.title(incoming: true) }) { v in update(mark) { $0.incoming.lowPass = v } }
-            moveRow("High-pass out", help: out, value: current.outgoing.highPass,
-                    title: { $0.title(incoming: false) }) { v in update(mark) { $0.outgoing.highPass = v } }
-            moveRow("High-pass in", help: into, value: current.incoming.highPass,
-                    title: { $0.title(incoming: true) }) { v in update(mark) { $0.incoming.highPass = v } }
-        }
-        Section("Pan") {
-            moveRow("Out", help: out, value: current.outgoing.pan,
-                    title: { $0.title }) { v in update(mark) { $0.outgoing.pan = v } }
-            moveRow("In", help: into, value: current.incoming.pan,
-                    title: { $0.title }) { v in update(mark) { $0.incoming.pan = v } }
+        return Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 5) {
+            GridRow {
+                Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                Text("Out").help(out)
+                Text("In").help(into)
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            GridRow {
+                moveLabel("Volume")
+                movePicker("Volume out", help: out, value: current.outgoing.volume,
+                           title: { $0.title(incoming: false) }, short: { $0.shortTitle(incoming: false) }) { v in update(mark) { $0.outgoing.volume = v } }
+                movePicker("Volume in", help: into, value: current.incoming.volume,
+                           title: { $0.title(incoming: true) }, short: { $0.shortTitle(incoming: true) }) { v in update(mark) { $0.incoming.volume = v } }
+            }
+            GridRow {
+                moveLabel("LPF").help("Low-pass filter")
+                movePicker("Low-pass out", help: out, value: current.outgoing.lowPass,
+                           title: { $0.title(incoming: false) }, short: { $0.shortTitle(incoming: false) }) { v in update(mark) { $0.outgoing.lowPass = v } }
+                movePicker("Low-pass in", help: into, value: current.incoming.lowPass,
+                           title: { $0.title(incoming: true) }, short: { $0.shortTitle(incoming: true) }) { v in update(mark) { $0.incoming.lowPass = v } }
+            }
+            GridRow {
+                moveLabel("HPF").help("High-pass filter")
+                movePicker("High-pass out", help: out, value: current.outgoing.highPass,
+                           title: { $0.title(incoming: false) }, short: { $0.shortTitle(incoming: false) }) { v in update(mark) { $0.outgoing.highPass = v } }
+                movePicker("High-pass in", help: into, value: current.incoming.highPass,
+                           title: { $0.title(incoming: true) }, short: { $0.shortTitle(incoming: true) }) { v in update(mark) { $0.incoming.highPass = v } }
+            }
+            GridRow {
+                moveLabel("Pan")
+                movePicker("Pan out", help: out, value: current.outgoing.pan,
+                           title: { $0.title }, short: { $0.shortTitle }) { v in update(mark) { $0.outgoing.pan = v } }
+                movePicker("Pan in", help: into, value: current.incoming.pan,
+                           title: { $0.title }, short: { $0.shortTitle }) { v in update(mark) { $0.incoming.pan = v } }
+            }
         }
     }
 
-    private func moveRow<Move: CaseIterable & Hashable>(_ label: String, help: String, value: Move,
-                                                         title: @escaping (Move) -> String,
-                                                         set: @escaping (Move) -> Void) -> some View
+    private func moveLabel(_ title: String) -> some View {
+        Text(title).foregroundStyle(.secondary).fixedSize()
+    }
+
+    private func movePicker<Move: CaseIterable & Hashable>(_ label: String, help: String, value: Move,
+                                                           title: @escaping (Move) -> String,
+                                                           short: (Move) -> String,
+                                                           set: @escaping (Move) -> Void) -> some View
         where Move.AllCases: RandomAccessCollection {
-        Picker(label, selection: Binding(get: { value }, set: { if $0 != value { set($0) } })) {
+        Picker(selection: Binding(get: { value }, set: { if $0 != value { set($0) } })) {
             ForEach(Array(Move.allCases), id: \.self) { Text(title($0)).tag($0) }
+        } label: {
+            Text(label)
+        } currentValueLabel: {
+            // Two to a row are narrow: the name is in full in the menu and
+            // in the help.
+            Text(short(value)).lineLimit(1)
         }
-        .help(help)
+        .labelsHidden()
+        .buttonSizing(.flexible)
+        .frame(maxWidth: .infinity)
+        .help("\(label): \(title(value))" + (help.isEmpty ? "" : " - \(help)"))
     }
 
     private func trackName(_ clip: UUID?) -> String {
