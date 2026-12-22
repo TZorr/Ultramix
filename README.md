@@ -6,7 +6,7 @@ A native macOS DJ mix editor: build a complete mix on a beat-based timeline
 before the party, hear every transition while you shape it, and bounce the
 finished set to WAV or MP3.
 
-![Ultramix 1.9.0: the library sidebar with playlists and folders above the Apple Music playlists and the tracks listed by BPM and key; beside it the compact inspector for Benny Benassi's Satisfaction, with Grid, Tempo, Level, Key and Transition; on the timeline lane 1 in blue, expanded into rows for drums, bass, vocals and other, with a filter curve drawn on the bass; an orange clip selected on lane 2; the colour picker of lane 3 open with its palettes Classic, Standard, Pastel, Bold, Earthy, Neon and Grays; and the tempo curve above](screenshot.png)
+![Ultramix 1.11.0: the library sidebar with the search field, the tempo range, playlists and the Apple Music playlists above the songs found; at its foot the insert button in the accent colour, its options open with the positions At Playhead, At Next Cue Point, After Selected Clip, At End of Mix and At End, Without Points, and the mix lengths 4 to 64; on the timeline three Donny Benet songs mixed into each other, lane 1 expanded into rows for drums, bass, vocals and other, with VOL and HPF labels on the clips and the tempo curve above; below, the beatgrid drawer with the waveform and the grid-fit bar](screenshot.png)
 
 Swift, SwiftUI and AVFoundation, Apple Silicon only.
 
