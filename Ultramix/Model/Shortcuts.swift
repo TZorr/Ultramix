@@ -67,7 +67,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case deleteVolume, deletePan, deleteLowPass, deleteHighPass, deleteAutomation, applyTransition, deleteTransition
     case toolClips, toolVolume, toolPan, toolLowPass, toolHighPass, nextTool, previousTool
     case zoomIn, zoomOut, scrollLeft, scrollRight, pageLeft, pageRight
-    case undo, redo
+    case undo, redo, find
     case newMix, openMix, save, saveAs, bounce, addTracks, scanFiles
 
     var id: String { rawValue }
@@ -111,6 +111,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .pageRight: "Scroll a whole screen right"
         case .undo: "Undo"
         case .redo: "Redo"
+        case .find: "Search the library"
         case .newMix: "New mix"
         case .openMix: "Open"
         case .save: "Save"
@@ -150,6 +151,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .pageRight: [KeyCombo("right", shift: true)]
         case .undo: [KeyCombo("z", command: true)]
         case .redo: [KeyCombo("z", command: true, shift: true)]
+        case .find: [KeyCombo("f", command: true)]
         case .newMix: [KeyCombo("n", command: true)]
         case .openMix: [KeyCombo("o", command: true)]
         case .save: [KeyCombo("s", command: true)]
@@ -166,7 +168,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     /// menu key would fire while a name or a tempo is being typed.
     var needsCommand: Bool {
         switch self {
-        case .mixTab, .liveTab, .undo, .redo, .newMix, .openMix, .save, .saveAs, .bounce, .addTracks, .scanFiles: true
+        case .mixTab, .liveTab, .undo, .redo, .find, .newMix, .openMix, .save, .saveAs, .bounce, .addTracks, .scanFiles: true
         default: false
         }
     }
@@ -206,7 +208,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
                                         .applyTransition, .deleteTransition]),
         ("Tools", [.toolClips, .toolVolume, .toolPan, .toolLowPass, .toolHighPass, .nextTool, .previousTool]),
         ("Zoom and Scrolling", [.zoomIn, .zoomOut, .scrollLeft, .scrollRight, .pageLeft, .pageRight]),
-        ("Edit", [.undo, .redo]),
+        ("Edit", [.undo, .redo, .find]),
         ("File", [.newMix, .openMix, .save, .saveAs, .bounce, .addTracks, .scanFiles]),
     ]
 }

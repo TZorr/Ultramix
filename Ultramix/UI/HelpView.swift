@@ -129,13 +129,14 @@ struct HelpView: View {
         VStack(alignment: .leading, spacing: 14) {
             HelpText("Imported songs are copied into the working directory and analysed for tempo, bar one and key. A pencil in the last column marks a tempo or bar one corrected by hand.")
             HelpKeys([
-                ("Drop / +", "Add files or folders (MP3, AAC/M4A, WAV, AIFF, FLAC)."),
-                ("Double-click  /  Return", "Add the selected tracks the way the Return menu at the bottom of the library says: Add (after the last clip, 32 beats over it, no points), No Transition, a Beatmix at the end, or At Playhead: Beatmix (one track; into an empty mix or live set it simply goes in first). Add until you choose another."),
+                ("Drop / +", "Add files or folders (MP3, AAC/M4A, WAV, AIFF, FLAC). + is in the toolbar above the library."),
+                ("Double-click  /  Return", "Add the selected tracks the way the insert button at the foot of the library says, or click the button."),
+                ("Insert button", "Its arrow opens where a track goes and how long the beatmix is. **At Playhead** and **At Next Cue Point**: out of the record playing. **After Selected Clip**: out of the one clip selected in the timeline, at its end, in the place of the one that followed. In all three the rest of the mix moves along, and one track goes in at a time; into an empty mix it simply goes in first. **At End of Mix**: any number of tracks, with a beatmix or as a **Cut**. **At End, Without Points**: 32 beats over the last clip, with no volume points - the way it is until you choose another."),
                 ("Space (in the list)", "Play or stop the mix, as in the timeline. A click in the list gives it the keyboard: ↑ ↓, Return and Space act there until you click the timeline."),
                 ("Drag onto a lane", "Add the track at that lane and position."),
-                ("Search", "Every word you type, anywhere in artist, title and folder."),
-                ("BPM range", "Tick BPM under the search to list only tracks from one tempo to the other, both included. Type a bound or step it a whole BPM; changing a bound switches the range on. Unanalysed tracks are hidden while it is on. It starts off at every launch and remembers its bounds."),
-                ("Incl. ½× and 2×", "Also list tracks whose half or double tempo is in the BPM range - a 62 BPM track for 122-125."),
+                ("Search (⌘F)", "Every word you type, anywhere in artist, title and folder. Escape or ✕ clears it."),
+                ("BPM range", "Tick BPM under the search to list only tracks from one tempo to the other, both included. Type a bound, or step it a whole BPM with ↑ ↓; changing a bound switches the range on. Unanalysed tracks are hidden while it is on. It starts off at every launch and remembers its bounds."),
+                ("½× 2×", "Also list tracks whose half or double tempo is in the BPM range - a 62 BPM track for 122-125."),
                 ("Around Selection", "Set the BPM range to ±2 BPM about the selected track's tempo and switch it on."),
                 ("↑ ↓", "Step through the list; while a preview plays, each track is auditioned as you reach it."),
                 ("Play (bottom)", "Preview the selected track; the slider seeks. Auditioning pauses the mix - unless Settings › Audio gives Audition an output of its own (headphones), where it plays beside the mix and the live set."),
@@ -157,7 +158,7 @@ struct HelpView: View {
             HelpHeading("Apple Music")
             HelpText("Open **Apple Music** in the list of sources above the table to see the Music app's songs, folders and playlists; Ultramix asks once for access to your music. A song comes into a mix the way any file does: it is imported first - copied or read where it lies, as Settings › Library says - and analysed. Until then the BPM column shows Music's own figure, in grey. Not wanted? Switch it off in Settings › Library, and it is neither listed nor read.")
             HelpKeys([
-                ("Double-click  /  Return", "A song already in the library (✓) goes into the mix the way the Return menu at the bottom of the library says; any other is imported."),
+                ("Double-click  /  Return", "A song already in the library (✓) goes into the mix the way the insert button at the foot of the library says; any other is imported."),
                 ("Play (bottom)", "Preview the selected song, in the library or not: one not imported yet is read straight from its file in the Music library, without importing it. While a preview plays, ↑ ↓ audition each song as you reach it."),
                 ("Drag onto Ultramix Library", "Import the dragged songs."),
                 ("Drag onto a lane", "The song goes into the mix there. One not yet in the library is imported first and appears once its analysis is done; the status line under the timeline counts the songs on their way."),

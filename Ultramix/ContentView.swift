@@ -24,7 +24,7 @@ struct ContentView: View {
     /// Mix or Live; `session` is the one in front.
     @Binding var tab: AppTab
 
-    @AppStorage("showLibrary") private var showLibrary = true
+    @AppStorage(UltramixApp.showLibraryKey) private var showLibrary = true
     @AppStorage("showInspector") private var showInspector = true
     /// The inspector between the library and the timeline rather than at the
     /// right edge: the clip's settings next to the clips, and the eye goes
@@ -47,6 +47,15 @@ struct ContentView: View {
             LibraryPanel(session: session, library: library)
                 .windowSurface()
                 .navigationSplitViewColumnWidth(min: 300, ideal: 320, max: 460)
+                // In the sidebar's part of the toolbar, beside its own button.
+                .toolbar {
+                    ToolbarItem {
+                        Button { FilePanels.importTracks(library) } label: {
+                            Label("Add Tracks", systemImage: "plus")
+                        }
+                        .help("Add tracks or folders to the library")
+                    }
+                }
         } detail: {
             HStack(spacing: 0) {
                 if inspectorOnLeft && showInspector {

@@ -112,7 +112,7 @@ struct SourceTree: View {
                 DisclosureGroup(isExpanded: $appleExpanded) {
                     appleContent
                 } label: {
-                    Label("Apple Music", systemImage: "music.note")
+                    Label { Text("Apple Music").fontWeight(.semibold) } icon: { Image(systemName: "music.note") }
                         .contextMenu {
                             Button("Reload") { music.reload() }
                                 .disabled(music.state == .loading || music.state == .idle)
@@ -121,6 +121,11 @@ struct SourceTree: View {
             }
         }
         .listStyle(.sidebar)
+        // Grey symbols and close rows: the names are what is read, and the
+        // accent is kept for what plays and what goes into the mix.
+        .labelStyle(GreySymbolLabelStyle())
+        .environment(\.sidebarRowSize, .small)
+        .environment(\.defaultMinListRowHeight, 22)
         .onChange(of: appleExpanded && showAppleMusic, initial: true) { _, open in
             if open { music.loadIfNeeded() }
         }
@@ -128,6 +133,7 @@ struct SourceTree: View {
 
     private var libraryLabel: some View {
         Label("Ultramix Library", systemImage: "music.note.house")
+            .fontWeight(.semibold)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(dropLight(.library))
             .tag(LibrarySource.library)
@@ -314,6 +320,13 @@ struct SourceTree: View {
                     }
             }
         }
+    }
+}
+
+/// A sidebar draws its symbols in the system's accent; these are grey.
+private struct GreySymbolLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Label { configuration.title } icon: { configuration.icon.foregroundStyle(.secondary) }
     }
 }
 

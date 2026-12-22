@@ -80,14 +80,15 @@ struct AppleMusicTable: View {
                     .help(row.track?.bpm != nil ? "Measured by Ultramix" : row.bpm != nil ? "As set in Music" : "")
             }
             .width(58)
+            .alignment(.trailing)
             TableColumn("Time", value: \.song.seconds) { row in
                 Text(row.song.seconds > 0
-                     ? "\(Int(row.song.seconds) / 60):\(String(format: "%02d", Int(row.song.seconds) % 60))"
-                     : "–")
+                     ? LibraryTime.text(row.song.seconds) : "–")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
             }
             .width(44)
+            .alignment(.trailing)
             TableColumn("Key", value: \.keySortValue) { row in
                 KeyCell(analysis: row.track?.key)
             }

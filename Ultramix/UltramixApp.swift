@@ -19,6 +19,8 @@ struct UltramixApp: App {
     static let scannerWindow = "scanner"
     static let helpWindow = "help"
     static let settingsWindow = "settings"
+    static let mainWindow = "main"
+    static let showLibraryKey = "showLibrary"
     static let inspectorOnLeftKey = "inspectorOnLeft"
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
@@ -31,7 +33,7 @@ struct UltramixApp: App {
     @AppStorage(UltramixApp.inspectorOnLeftKey) private var inspectorOnLeft = true
 
     var body: some Scene {
-        Window("Ultramix", id: "main") {
+        Window("Ultramix", id: Self.mainWindow) {
             Group {
                 if let session = model.activeSession, let library = model.library, let workspace = model.workspace {
                     ContentView(session: session, library: library, workspaceName: workspace.name,
@@ -207,6 +209,17 @@ struct MixCommands: Commands {
             Button("Redo") { session?.redo() }
                 .menuBarKey(.redo)
                 .disabled(!(session?.canRedo ?? false))
+        }
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Search Library") {
+                openWindow(id: UltramixApp.mainWindow)
+                // The sidebar may be put away (ContentView's showLibrary).
+                UserDefaults.standard.set(true, forKey: UltramixApp.showLibraryKey)
+                model.library?.searchRequested = true
+            }
+            .menuBarKey(.find)
+            .disabled(model.library == nil)
         }
         CommandMenu("Clip") {
             Group {

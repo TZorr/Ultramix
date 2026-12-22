@@ -44,6 +44,14 @@ extension AppAccent {
     /// buttons switched on, checkboxes: a light grey, so the accent stays
     /// for what Ultramix draws itself (see `accent`) and keeps its meaning.
     static let controlTint = Color(white: 0.56)
+
+    /// What is written on a ground of the accent: white, as on the system's
+    /// buttons, or near-black where white would be too faint - on a light
+    /// pink or yellow.
+    static func label(on accent: Color) -> Color {
+        let hex = hex(accent)
+        return HexColor.prefersDarkLabel(hex) ? Color(white: 0.08) : .white
+    }
 }
 
 private struct AccentKey: EnvironmentKey {

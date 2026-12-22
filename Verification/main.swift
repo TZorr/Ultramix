@@ -3037,6 +3037,58 @@ section("beatmix at the playhead: the next four-bar line, a trim, and the rest o
     check(ClipGeometry(clip: lockedOut.clips[0], grid: testGrid).end == 84 && lockedOut.clips[0].automation.isEmpty,
           "a locked record is trimmed but keeps its automation")
 }
+section("beatmix after a clip: at its end, in the place of the one that followed") {
+    // As at the playhead: A (120 BPM, anchor 4, ends 242), B beatmixed onto
+    // it from 224 to 240. B's music is 127.47 beats from its bar one.
+    var doc = MixDocument(laneCount: 3)
+    let a = try! doc.addClip(trackID: trackA, grid: testGrid, lane: 0, startBeat: 0, grids: grids)
+    let b = try! doc.addClip(trackID: trackB, grid: gridB, beatmix: .beats16, grids: grids)
+    let before = doc
+    func clip(_ doc: MixDocument, _ id: UUID) -> Clip { doc.clips.first { $0.id == id }! }
+
+    let new = try! doc.insertClip(trackID: trackB, grid: gridB, beatmix: .beats16, afterClip: a, grids: grids)
+    check(clip(doc, new).anchorBeat == 224 && ClipGeometry(clip: clip(doc, a), grid: testGrid).end == 240,
+          "in where the next one came in, 224 … 240: \(clip(doc, new).anchorBeat)")
+    // The new B ends its music at 351.47, last bar 348; A's was 240: +108.
+    check(clip(doc, b).anchorBeat == 332, "the next one follows by +108: \(clip(doc, b).anchorBeat)")
+    check(clip(doc, new).automation.volume.map(\.beat) == [0, 0, 16, 108, 124, 124],
+          "and takes over from the new one, 332 … 348: \(clip(doc, new).automation.volume.map(\.beat))")
+    check(doc.clips.allSatisfy { doc.fits($0, grids) }, "nothing overlaps on a lane")
+
+    var long = before
+    let l = try! long.insertClip(trackID: trackB, grid: gridB, beatmix: .beats64, afterClip: a, grids: grids)
+    check(clip(long, l).anchorBeat == 176 && ClipGeometry(clip: clip(long, a), grid: testGrid).end == 240
+          && clip(long, b).anchorBeat == 284, "64 beats end on A's last bar line all the same: \(clip(long, l).anchorBeat), \(clip(long, b).anchorBeat)")
+    var short = before
+    let s = try! short.insertClip(trackID: trackB, grid: gridB, beatmix: .beats4, afterClip: a, grids: grids)
+    check(clip(short, s).anchorBeat == 224 && ClipGeometry(clip: clip(short, a), grid: testGrid).end == 228,
+          "4 beats begin where the old beatmix did, so three never play: \(clip(short, s).anchorBeat)")
+    let heard = short.clips.map { c in ClipGeometry(clip: c, grid: grids(c.trackID)!) }.filter { $0.end > 240 }
+    check(heard.count == 2, "A is gone before the follower comes in")
+
+    var last = before, end = before
+    let x = try! last.insertClip(trackID: trackB, grid: gridB, beatmix: .beats16, afterClip: b, grids: grids)
+    let y = try! end.addClip(trackID: trackB, grid: gridB, beatmix: .beats16, grids: grids)
+    check(clip(last, x).anchorBeat == clip(end, y).anchorBeat && clip(last, x).automation.volume.map(\.beat) == clip(end, y).automation.volume.map(\.beat)
+          && last.clips.map(\.lane) == end.clips.map(\.lane),
+          "after the last clip it is the beatmix at the end")
+
+    var refuse = before
+    check((try? refuse.insertClip(trackID: trackB, grid: gridB, beatmix: .noTransition, afterClip: a, grids: grids)) == nil
+          && (try? refuse.insertClip(trackID: trackB, grid: gridB, beatmix: .beats16, afterClip: UUID(), grids: grids)) == nil
+          && refuse == before, "no hard cut, and no clip that is not there")
+    try! refuse.trimClip(b, edge: .end, to: 260, grids: grids)
+    let trimmed = refuse
+    check((try? refuse.insertClip(trackID: trackB, grid: gridB, beatmix: .beats64, afterClip: b, grids: grids)) == nil
+          && refuse == trimmed, "a clip shorter than the beatmix is refused, and nothing changes")
+}
+
+section("accent: white writing where it can be read, dark where not") {
+    // White on the system's blue is 4.02 to 1, on a light pink 3.07.
+    check(!HexColor.prefersDarkLabel("007AFF") && !HexColor.prefersDarkLabel("5A5A5A"), "white on blue and grey")
+    check(HexColor.prefersDarkLabel("F55F80") && HexColor.prefersDarkLabel("FFCC00"), "dark on light pink and yellow")
+}
+
 section("cue points: eight numbers, kept in seconds of the song") {
     var cues = CueRules.setting([], number: 3, seconds: 10)
     check(cues.map(\.number) == [3] && cues[0].seconds == 10, "one cue, on number 3")
@@ -3213,12 +3265,24 @@ section("loop from a marked region: whole beats, repeats, and where it lands") {
 }
 section("library add mode: every mode stored and read back, Add by default") {
     let all = LibraryAddMode.allCases
-    check(all.count == 17 && all.first == .plain && all[1] == .end(.noTransition) && all[6] == .end(.beats64)
+    check(all.count == 22 && all.first == .plain && all[1] == .end(.noTransition) && all[6] == .end(.beats64)
           && all[7] == .playhead(.beats4) && all[11] == .playhead(.beats64) && all[12] == .cue(.beats4)
-          && all.last == .cue(.beats64), "menu order: \(all.map(\.rawValue))")
-    check(!all.contains(.playhead(.noTransition)) && !all.contains(.cue(.noTransition)),
-          "no hard cut at the playhead or at a cue")
-    check(all.allSatisfy { LibraryAddMode(rawValue: $0.rawValue) == $0 } && Set(all.map(\.rawValue)).count == 17,
+          && all[16] == .cue(.beats64) && all[17] == .after(.beats4) && all.last == .after(.beats64), "menu order: \(all.map(\.rawValue))")
+    check(!all.contains(.playhead(.noTransition)) && !all.contains(.cue(.noTransition)) && !all.contains(.after(.noTransition)),
+          "no hard cut at the playhead, at a cue or after a clip")
+    // Place and length are chosen one by one; what comes out is always one
+    // of the modes above.
+    check(all.allSatisfy { mode in
+        LibraryAddMode.Position.allCases.allSatisfy { all.contains(mode.moved(to: $0, length: .beats32)) }
+            && BeatmixLength.allCases.allSatisfy { all.contains(mode.with($0)) }
+    }, "no choice leads to a mode there is not")
+    check(LibraryAddMode.playhead(.beats64).moved(to: .after, length: .beats16) == .after(.beats64), "another place keeps the length")
+    check(LibraryAddMode.end(.noTransition).moved(to: .playhead, length: .beats32) == .playhead(.beats32)
+          && LibraryAddMode.plain.moved(to: .end, length: .beats8) == .end(.beats8), "with none to keep, the last beatmix chosen")
+    check(LibraryAddMode.end(.beats8).with(.noTransition) == .end(.noTransition)
+          && LibraryAddMode.cue(.beats8).with(.noTransition) == .cue(.beats8)
+          && LibraryAddMode.plain.with(.beats8) == .plain, "a cut only at the end, no length for the plain add")
+    check(all.allSatisfy { LibraryAddMode(rawValue: $0.rawValue) == $0 } && Set(all.map(\.rawValue)).count == 22,
           "each mode reads back as itself")
     check(LibraryAddMode(rawValue: "playhead-0") == nil && LibraryAddMode(rawValue: "end-12") == nil
           && LibraryAddMode(rawValue: "cue-0") == nil && LibraryAddMode(rawValue: "") == nil,

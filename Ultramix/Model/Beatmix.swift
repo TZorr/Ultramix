@@ -72,9 +72,9 @@ nonisolated enum BeatmixLength: Int, CaseIterable, Identifiable, Sendable {
 }
 
 /// What Return and a double-click in the library do with the selected
-/// tracks: the plain add, a beatmix at the end, or a beatmix at the
-/// playhead. Chosen in the library's bottom bar and
-/// kept per Mac. Dragging onto a lane stays the plain add where it lands.
+/// tracks: the plain add, a beatmix at the end, at the playhead, at a cue or
+/// after the clip selected in the timeline. Chosen at the library's insert
+/// button and kept per Mac. Dragging onto a lane stays the plain add where it lands.
 nonisolated enum LibraryAddMode: Hashable, CaseIterable, Sendable {
     case plain
     case end(BeatmixLength)
@@ -83,11 +83,14 @@ nonisolated enum LibraryAddMode: Hashable, CaseIterable, Sendable {
     /// At the next cue point of the record playing; No Transition for the
     /// same reason.
     case cue(BeatmixLength)
+    /// Out of the clip selected in the timeline; No Transition neither.
+    case after(BeatmixLength)
 
     static let allCases: [LibraryAddMode] = [.plain]
         + BeatmixLength.allCases.map { .end($0) }
         + BeatmixLength.allCases.filter { $0 != .noTransition }.map { .playhead($0) }
         + BeatmixLength.allCases.filter { $0 != .noTransition }.map { .cue($0) }
+        + BeatmixLength.allCases.filter { $0 != .noTransition }.map { .after($0) }
 
     var title: String {
         switch self {
@@ -95,18 +98,101 @@ nonisolated enum LibraryAddMode: Hashable, CaseIterable, Sendable {
         case .end(let length): length.title
         case .playhead(let length): "At Playhead: \(length.title)"
         case .cue(let length): "At Cue: \(length.title)"
+        case .after(let length): "After Selected Clip: \(length.title)"
         }
     }
 
-    /// For the narrow bar the menu sits in; `title` goes in its help.
-    var shortTitle: String {
-        switch self {
-        case .plain: "Add"
-        case .end(.noTransition): "At End · Cut"
-        case .end(let length): "At End · Mix \(length.beats)"
-        case .playhead(let length): "At Playhead · Mix \(length.beats)"
-        case .cue(let length): "At Cue · Mix \(length.beats)"
+    /// Where a track goes, apart from how long the beatmix is: the two are
+    /// chosen one by one.
+    enum Position: String, CaseIterable, Identifiable, Sendable {
+        case playhead, cue, after, end, plain
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .playhead: "At Playhead"
+            case .cue: "At Next Cue Point"
+            case .after: "After Selected Clip"
+            case .end: "At End of Mix"
+            case .plain: "At End, Without Points"
+            }
         }
+
+        /// After "Insert" on the button.
+        var phrase: String {
+            switch self {
+            case .playhead: "at Playhead"
+            case .cue: "at Cue"
+            case .after: "after Clip"
+            case .end, .plain: "at End"
+            }
+        }
+
+        var summary: String {
+            switch self {
+            case .playhead: "Out of the record playing, from its next four-bar line. The rest of the mix follows."
+            case .cue: "Out of the record playing, at its next cue point. The rest of the mix follows."
+            case .after: "Out of the clip selected in the timeline, at its end. The rest of the mix follows."
+            case .end: "Out of the last clip of the mix."
+            case .plain: "Over the end of the last clip by 32 beats, with no volume points written."
+            }
+        }
+
+        /// A hard cut is only for the end, and the plain add has no length.
+        func allows(_ length: BeatmixLength) -> Bool {
+            switch self {
+            case .plain: false
+            case .end: true
+            case .playhead, .cue, .after: length != .noTransition
+            }
+        }
+    }
+
+    var position: Position {
+        switch self {
+        case .plain: .plain
+        case .end: .end
+        case .playhead: .playhead
+        case .cue: .cue
+        case .after: .after
+        }
+    }
+
+    /// nil for the plain add.
+    var length: BeatmixLength? {
+        switch self {
+        case .plain: nil
+        case .end(let length), .playhead(let length), .cue(let length), .after(let length): length
+        }
+    }
+
+    /// On the button, beside where it goes.
+    var lengthTitle: String {
+        guard let length else { return "No Points" }
+        return length == .noTransition ? "Cut" : "Mix \(length.beats)"
+    }
+
+    private init(_ position: Position, _ length: BeatmixLength) {
+        self = switch position {
+        case .plain: .plain
+        case .end: .end(length)
+        case .playhead: .playhead(length)
+        case .cue: .cue(length)
+        case .after: .after(length)
+        }
+    }
+
+    /// The same length elsewhere - or `length`, the last beatmix chosen,
+    /// where this mode has none that can go there.
+    func moved(to position: Position, length fallback: BeatmixLength) -> LibraryAddMode {
+        guard let length, position.allows(length) else { return LibraryAddMode(position, fallback) }
+        return LibraryAddMode(position, length)
+    }
+
+    /// Another length in the same place; unchanged where it cannot go.
+    func with(_ length: BeatmixLength) -> LibraryAddMode {
+        position.allows(length) ? LibraryAddMode(position, length) : self
     }
 
     var rawValue: String {
@@ -115,6 +201,7 @@ nonisolated enum LibraryAddMode: Hashable, CaseIterable, Sendable {
         case .end(let length): "end-\(length.beats)"
         case .playhead(let length): "playhead-\(length.beats)"
         case .cue(let length): "cue-\(length.beats)"
+        case .after(let length): "after-\(length.beats)"
         }
     }
 
@@ -311,15 +398,61 @@ nonisolated extension MixDocument {
                           outgoing: out, draft: draft, lookup: lookup)
     }
 
+    /// Puts a track into the mix after the clip `id`, with a beatmix of
+    /// `beatmix` out of it, and returns the new clip's id.
+    ///
+    /// The beatmix ends on the last bar line the clip's sound reaches, as
+    /// one at the end of the mix does. Where the clip already hands over to
+    /// another, the new beatmix begins no later than that one did: the new
+    /// record takes the next one's place, and never do three play at once.
+    /// The rest of the mix follows as it does at the playhead.
+    @discardableResult
+    mutating func insertClip(trackID: UUID, grid: SourceGrid, beatmix: BeatmixLength, afterClip id: UUID,
+                             grids: GridLookup, draft: ClipDraft = .record) throws -> UUID {
+        guard beatmix != .noTransition else {
+            throw EditError("A track goes in after a clip with a beatmix only.")
+        }
+        func lookup(_ id: UUID) -> SourceGrid? { id == trackID ? grid : grids(id) }
+        guard let index = index(of: id), let outGrid = lookup(clips[index].trackID) else {
+            throw EditError("Select the clip the track goes after.")
+        }
+        let outgoing = clips[index]
+        let shape = ClipGeometry(clip: outgoing, grid: outGrid)
+        let soundEnd = Self.soundEnd(outgoing, shape, outGrid)
+
+        // Where each later clip comes in: its bar one, or its first sample
+        // when it is trimmed past that. An intro hanging to the left of bar
+        // one belongs to the handover before it.
+        let entries = clips.compactMap { other -> (id: UUID, muted: Bool, beat: Double)? in
+            guard other.id != id, let otherShape = geometry(other, lookup) else { return nil }
+            let beat = max(otherShape.start, Double(other.anchorBeat))
+            return beat > shape.start + 1e-9 ? (other.id, other.muted, beat) : nil
+        }
+        let handover = entries.filter { !$0.muted && $0.beat < soundEnd - 1e-9 }.map(\.beat).min() ?? soundEnd
+        // The clip's own bar lines, which a clip moved off the mix's keeps.
+        let bar = Double(Clip.beatsPerBar), anchor = Double(outgoing.anchorBeat)
+        func barLine(_ beat: Double) -> Int {
+            outgoing.anchorBeat + Int(((beat - anchor + 1e-9) / bar).rounded(.down)) * Clip.beatsPerBar
+        }
+        let start = min(barLine(soundEnd) - beatmix.beats, barLine(handover))
+        guard Double(start) > shape.start + 1e-6 else {
+            throw EditError("The selected clip is too short for a \(beatmix.title) at its end.")
+        }
+        return try insert(trackID: trackID, grid: grid, beatmix: beatmix, startingAt: start,
+                          outgoing: (index, shape, soundEnd), draft: draft, lookup: lookup,
+                          followers: Set(entries.filter { $0.beat >= Double(start) - 1e-9 }.map(\.id)))
+    }
+
     /// The part every insert shares: the outgoing record is cut where the
     /// beatmix ends, the rest of the mix moves with it, and the new clip
     /// goes in the gap that leaves. Only the beat the beatmix starts on
     /// differs - the next four-bar line at the playhead, a cue's bar line
-    /// at a cue.
+    /// at a cue. The rest of the mix is every clip that begins from there on,
+    /// unless `followers` names them.
     @discardableResult
     mutating func insert(trackID: UUID, grid: SourceGrid, beatmix: BeatmixLength, startingAt start: Int,
                          outgoing out: (index: Int, shape: ClipGeometry, end: Double),
-                         draft: ClipDraft, lookup: GridLookup) throws -> UUID {
+                         draft: ClipDraft, lookup: GridLookup, followers named: Set<UUID>? = nil) throws -> UUID {
         let bar = Clip.beatsPerBar
         func lastBar(_ beat: Double) -> Int { Int(((beat + 1e-9) / Double(bar)).rounded(.down)) * bar }
         let outgoing = clips[out.index]
@@ -341,7 +474,7 @@ nonisolated extension MixDocument {
                 : "The track is too short for a \(beatmix.title).")
         }
         let shift = lastBar(newEnd) - lastBar(out.end)
-        let followers = Set(clips.compactMap { other -> UUID? in
+        let followers = named ?? Set(clips.compactMap { other -> UUID? in
             guard other.id != outgoing.id, let otherShape = geometry(other, lookup),
                   otherShape.start >= Double(start) - 1e-9 else { return nil }
             return other.id

@@ -4,8 +4,9 @@
 //
 //  The library as a sortable, searchable table beside the mix. Tracks go into
 //  the mix by dragging onto a lane, by double-click or Return (the add mode
-//  chosen in the bottom bar), or from the context menu; files go into the
-//  library by dropping them on the table or through +.
+//  chosen at the insert button), the button itself, or from the context menu;
+//  files go into the library by dropping them on the table or through + in
+//  the toolbar.
 //
 //  Above the table, the sources (SourceTree): Ultramix's own library with
 //  the user's crates, and the Music app's songs and playlists. The search
@@ -51,6 +52,11 @@ struct LibraryPanel: View {
     /// which beeped. A click in the table puts the focus here on purpose,
     /// and ↑ ↓, Return and Space are handled here.
     @FocusState private var listFocused: Bool
+    @FocusState private var searchFocused: Bool
+    @State private var boundKeys = BPMBoundKeys()
+    /// The panel as it is laid out: how much fits beside each other, and how
+    /// tall the tree may be.
+    @State private var size = CGSize(width: 320, height: 800)
     /// A text field has the keyboard - the search, a BPM bound. SwiftUI
     /// leaves `listFocused` true while a field inside the panel is typed in,
     /// so Space toggled playback instead of reaching the field. The panel's
@@ -90,6 +96,13 @@ struct LibraryPanel: View {
     /// Empty: in the playlist's own order, as Music shows it.
     @State private var appleSort: [KeyPathComparator<AppleMusicRow>] = []
     private var music = AppleMusicSource.shared
+    /// The tree as tall as it was made, but in a low window not so tall that
+    /// the table has no rows left. `aroundTable` is everything else in the
+    /// panel, the bars above and below.
+    private var fittingTreeHeight: Double {
+        let aroundTable = session.isLive ? 321.0 : 290.0, table = 150.0
+        return min(treeHeight, max(SourceTreeResizeHandle.range.lowerBound, size.height - aroundTable - table))
+    }
     /// The tree with everything closed: its two rows and no more - one, with
     /// Apple Music hidden.
     private var collapsedTreeHeight: Double { showAppleMusic ? 64 : 36 }
@@ -328,26 +341,16 @@ struct LibraryPanel: View {
         let visible = rows
         let appleVisible = appleRows
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Search artist, title or folder", text: $search)
-                    .textFieldStyle(.plain)
-                Button {
-                    FilePanels.importTracks(library)
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .buttonStyle(.borderless)
-                .help("Add tracks or folders to the library")
-            }
-            .padding(.horizontal, 12)
-            .padding(.top, 9)
-            .padding(.bottom, 6)
+            LibrarySearchField(search: $search, focused: $searchFocused) { listFocused = true }
+                .padding(.horizontal, 12)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
             BPMRangeBar(filter: $bpmFilter,
                         selectedBPM: library.selection.count == 1
-                            ? library.selection.first.flatMap { library.track($0)?.bpm } : nil)
+                            ? library.selection.first.flatMap { library.track($0)?.bpm } : nil,
+                        compact: size.width < 430, keys: boundKeys)
                 .padding(.horizontal, 12)
-                .padding(.bottom, 8)
+                .padding(.bottom, 10)
             Divider()
             let treeOpen = (appleExpanded && showAppleMusic) || (cratesExpanded && !library.crates.items.isEmpty)
             SourceTreeBar { folder in create(folder: folder, in: newItemParent) }
@@ -357,9 +360,9 @@ struct LibraryPanel: View {
                        actions: SourceTreeActions(importSongs: importSongs, importAsCrates: importAsCrates,
                                                   draggedSongs: dropped, addDropped: addDropped,
                                                   create: { create(folder: $0, in: $1) }, delete: requestDelete))
-                .frame(height: treeOpen ? treeHeight : collapsedTreeHeight)
+                .frame(height: treeOpen ? fittingTreeHeight : collapsedTreeHeight)
             if treeOpen {
-                SourceTreeResizeHandle(height: $treeHeight)
+                SourceTreeResizeHandle(height: Binding(get: { fittingTreeHeight }, set: { treeHeight = $0 }))
             } else {
                 Divider()
             }
@@ -386,15 +389,16 @@ struct LibraryPanel: View {
                             .foregroundStyle(Color.primary)
                     }
                     .width(58)
+                    .alignment(.trailing)
                     .customizationID("bpm")
                     TableColumn("Time", value: \.track.durationSeconds) { row in
                         Text(row.track.durationSeconds > 0
-                             ? "\(Int(row.track.durationSeconds) / 60):\(String(format: "%02d", Int(row.track.durationSeconds) % 60))"
-                             : "–")
+                             ? LibraryTime.text(row.track.durationSeconds) : "–")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                     .width(44)
+                    .alignment(.trailing)
                     .customizationID("time")
                     TableColumn("Key", value: \.keySortValue) { row in
                         KeyCell(analysis: row.track.key)
@@ -408,6 +412,7 @@ struct LibraryPanel: View {
                             .help("Integrated loudness of the whole song, before any trim or gain")
                     }
                     .width(44)
+                    .alignment(.trailing)
                     .customizationID("lufs")
                     .defaultVisibility(.hidden)
                     TableColumn("Type", value: \.track.fileType) { row in
@@ -460,7 +465,7 @@ struct LibraryPanel: View {
                 .contextMenu(forSelectionType: UUID.self) { ids in
                     menu(ids, used: used)
                 } primaryAction: { ids in
-                    // Return and double-click: the mode chosen in the bar below.
+                    // Return and double-click: the mode chosen at the button below.
                     session.add(ordered(ids), mode: session.libraryAddMode)
                 }
                 .dropDestination(for: URL.self) { urls, _ in
@@ -480,11 +485,7 @@ struct LibraryPanel: View {
                         ContentUnavailableView("Empty", systemImage: "music.note.list",
                                                description: Text("Drag tracks onto the playlist in the list above, or right-click them › Add to Playlist."))
                     } else if rows.isEmpty {
-                        ContentUnavailableView("No Matching Tracks",
-                                               systemImage: "line.3.horizontal.decrease.circle",
-                                               description: Text(bpmFilter.isOn
-                                                                 ? "Nothing matches the search and the BPM range."
-                                                                 : "Nothing matches the search."))
+                        noMatches("No Matching Tracks")
                     }
                 }
             } else {
@@ -505,8 +506,11 @@ struct LibraryPanel: View {
                     .onChange(of: appleVisible.map(\.id), initial: true) { _, ids in music.prioritize(ids) }
                     .overlay {
                         if music.state == .loaded, appleVisible.isEmpty {
-                            ContentUnavailableView(search.isEmpty && !bpmFilter.isOn ? "No Songs" : "No Matching Songs",
-                                                   systemImage: "music.note.list")
+                            if search.isEmpty && !bpmFilter.isOn {
+                                ContentUnavailableView("No Songs", systemImage: "music.note.list")
+                            } else {
+                                noMatches("No Matching Songs")
+                            }
                         }
                     }
             }
@@ -518,12 +522,31 @@ struct LibraryPanel: View {
             PreviewBar(session: session, library: library,
                        trackID: source.isAppleMusic ? appleOne?.track?.id
                            : library.selection.count == 1 ? library.selection.first : nil,
-                       song: appleOne?.track == nil ? appleOne?.song : nil)
+                       song: appleOne?.track == nil ? appleOne?.song : nil,
+                       compact: size.width < 400)
+                .padding(.horizontal, 12)
+                .padding(.top, 9)
+                .padding(.bottom, 8)
+            let picked = source.isAppleMusic ? appleVisible.filter { appleSelection.contains($0.id) } : []
+            InsertBar(session: session,
+                      tracks: source.isAppleMusic ? picked.compactMap(\.track).map(\.id) : ordered(library.selection),
+                      songs: picked.count { $0.track == nil && $0.song.block == nil },
+                      compact: size.width < 340, activate: { _ = activateSelection() })
+                .padding(.horizontal, 12)
+                .padding(.bottom, 12)
             if session.isLive {
                 Divider()
                 LiveAutoBar(session: session, library: library, order: visible.map(\.id),
                             bpmOrder: Binding(get: { bpmOrder }, set: { setBPMOrder($0) }))
             }
+        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        // Edit › Search Library. A turn later: the sidebar may only just
+        // have come back.
+        .onChange(of: library.searchRequested, initial: true) { _, wanted in
+            guard wanted else { return }
+            library.searchRequested = false
+            DispatchQueue.main.async { searchFocused = true }
         }
         // Handled here only when the table does not have focus; with
         // focus it moves its own selection, so a step is never taken twice.
@@ -567,20 +590,13 @@ struct LibraryPanel: View {
         .focusable()
         .focused($listFocused)
         .focusEffectDisabled()
-        .onKeyPress(.upArrow) { step(-1) }
-        .onKeyPress(.downArrow) { step(1) }
+        .onKeyPress(.upArrow) { boundKeys.step(1) ? .handled : step(-1) }
+        .onKeyPress(.downArrow) { boundKeys.step(-1) ? .handled : step(1) }
         // Only while the panel itself has the focus: in the search field
         // Space is a space, and Return in a BPM field commits the bound.
         .onKeyPress(.return) {
             guard listFocused, !typing else { return .ignored }
-            if source.isAppleMusic {
-                guard !appleSelection.isEmpty else { return .ignored }
-                activateSongs(appleRows.map(\.id).filter { appleSelection.contains($0) })
-                return .handled
-            }
-            guard !library.selection.isEmpty else { return .ignored }
-            session.add(ordered(library.selection), mode: session.libraryAddMode)
-            return .handled
+            return activateSelection() ? .handled : .ignored
         }
         // The mix keeps playing and stopping from the list, as from the
         // timeline.
@@ -616,6 +632,34 @@ struct LibraryPanel: View {
                 session.audition(id)
             } else {
                 session.preview.stop()
+            }
+        }
+    }
+
+    /// Return, and the insert button: what is selected goes into the mix the
+    /// way chosen there. False with nothing selected.
+    private func activateSelection() -> Bool {
+        if source.isAppleMusic {
+            guard !appleSelection.isEmpty else { return false }
+            activateSongs(appleRows.map(\.id).filter { appleSelection.contains($0) })
+            return true
+        }
+        guard !library.selection.isEmpty else { return false }
+        session.add(ordered(library.selection), mode: session.libraryAddMode)
+        return true
+    }
+
+    /// Said with what brings the rest of the list back.
+    private func noMatches(_ title: String) -> some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "line.3.horizontal.decrease.circle")
+        } description: {
+            Text(!bpmFilter.isOn ? "Nothing matches the search."
+                 : search.isEmpty ? "Nothing is in the BPM range." : "Nothing matches the search and the BPM range.")
+        } actions: {
+            Button("Clear Filters") {
+                search = ""
+                bpmFilter.isOn = false
             }
         }
     }
@@ -732,104 +776,6 @@ private struct TableIdentity: Hashable {
     let text: LibraryText
 }
 
-/// The tempo range filter: on or off, its two bounds, and in a second row,
-/// in words, whether half and double tempos count and the range centred on
-/// the selected track. One row held it all only with a "½×2×" and an icon
-/// nobody could read; the sidebar's narrowest 300 points leave no room for
-/// the words beside the bounds.
-struct BPMRangeBar: View {
-    @Binding var filter: BPMFilter
-    /// The tempo of the one selected track; nil with none, several, or an
-    /// unanalysed one.
-    let selectedBPM: Double?
-
-    var body: some View {
-        // The fields cannot shrink: a small rounded field needs 50.5 points
-        // to show "126.30" whole.
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 2) {
-                Toggle("BPM", isOn: $filter.isOn)
-                    .toggleStyle(.checkbox)
-                    .help("Show only tracks in this tempo range. Unanalysed tracks are hidden while it is on.")
-                BPMBound(value: filter.lower) { value in
-                    filter.setLower(value)
-                    filter.isOn = true
-                }
-                Text("–").foregroundStyle(.secondary)
-                BPMBound(value: filter.upper) { value in
-                    filter.setUpper(value)
-                    filter.isOn = true
-                }
-                Spacer(minLength: 0)
-            }
-            HStack(spacing: 6) {
-                // Switching the option on also switches the range on -
-                // otherwise the button lights up and the list does not change.
-                Toggle("Incl. ½× and 2×", isOn: Binding(
-                    get: { filter.includesOctaves },
-                    set: { filter.includesOctaves = $0; if $0 { filter.isOn = true } }))
-                    .toggleStyle(.button)
-                    .help("Also list tracks at half or double a tempo in the range")
-                Button("Around Selection") {
-                    if let bpm = selectedBPM {
-                        filter.centre(on: bpm)
-                        filter.isOn = true
-                    }
-                }
-                .disabled(selectedBPM == nil)
-                .help("Set the range to ±\(Int(BPMFilter.aroundSpan)) BPM about the selected track's tempo")
-                Spacer(minLength: 0)
-            }
-        }
-        .controlSize(.small)
-    }
-}
-
-/// One bound of the range. Like BPMField, typing edits a draft; unlike it,
-/// leaving the field applies the draft as well as Return does. A filter
-/// changes what is listed and nothing else, so there is no Set to guard it.
-///
-/// Changing a bound also switches the filter on: someone who steps the
-/// range to 124 wants to see what is at 124.
-private struct BPMBound: View {
-    let value: Double
-    let onChange: (Double) -> Void
-
-    @State private var draft = ""
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 0) {
-            TextField("BPM", text: $draft)
-                .textFieldStyle(.roundedBorder)
-                .monospacedDigit()
-                .multilineTextAlignment(.trailing)
-                .frame(width: 51)
-                .focused($focused)
-                .onSubmit(commit)
-                .onExitCommand { draft = BPMFilter.format(value) }
-            Stepper("", onIncrement: { onChange(BPMFilter.stepped(value, by: 1)) },
-                    onDecrement: { onChange(BPMFilter.stepped(value, by: -1)) })
-                .labelsHidden()
-        }
-        .onAppear { draft = BPMFilter.format(value) }
-        .onChange(of: value) { draft = BPMFilter.format(value) }
-        .onChange(of: focused) { _, now in if !now { commit() } }
-    }
-
-    /// Text that is not a number puts the bound back; a draft equal to the
-    /// bound is no change, so tabbing through does not switch the filter on.
-    private func commit() {
-        guard let parsed = BPMInput.parse(draft) else {
-            draft = BPMFilter.format(value)
-            return
-        }
-        draft = BPMFilter.format(parsed)
-        guard BPMFilter.format(parsed) != BPMFilter.format(value) else { return }
-        onChange(parsed)
-    }
-}
-
 struct TrackCell: View {
     let track: Track
     let used: Bool
@@ -890,149 +836,6 @@ struct StatusIcon: View {
     }
 }
 
-/// Audition the selected track.
-struct PreviewBar: View {
-    let session: MixSession
-    let library: Library
-    let trackID: UUID?
-    /// A song from Apple Music not in the library: auditioned from its file.
-    var song: AppleMusicSong? = nil
-    @AppStorage(PreviewPlayer.volumeKey) private var volumeDB = 0.0
-
-    var body: some View {
-        VStack(spacing: 6) {
-            if let id = trackID, let track = library.track(id) {
-                TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                    let preview = session.preview
-                    let playing = preview.isPlaying && preview.trackID == id
-                    let duration = max(track.durationSeconds, 0.001)
-                    HStack(spacing: 10) {
-                        Button {
-                            if playing {
-                                preview.stop()
-                            } else {
-                                let from = preview.trackID == id && preview.positionSeconds < duration ? preview.positionSeconds : 0
-                                session.audition(id, fromSeconds: from)
-                            }
-                        } label: {
-                            Image(systemName: playing ? "stop.fill" : "play.fill").frame(width: 16)
-                        }
-                        .buttonStyle(.borderless)
-                        .disabled(track.state != .done)
-                        .help(playing ? "Stop the preview" : "Preview the track")
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(track.displayName).lineLimit(1).font(.callout)
-                            Slider(value: Binding(
-                                get: { preview.trackID == id ? min(preview.positionSeconds, duration) : 0 },
-                                set: { preview.seek(toSeconds: $0) }), in: 0...duration)
-                                .controlSize(.mini)
-                                .disabled(preview.trackID != id)
-                        }
-                    }
-                }
-            } else if let song {
-                songRow(song)
-            } else {
-                Text("Select a track to preview it.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: 30)
-            }
-            // What the track can go on to: its beatgrid, or into the mix -
-            // the add mode is shown whether or not a track is selected, so
-            // the choice can be made before the first one is.
-            // In a narrow sidebar the beatgrid button gives up its words,
-            // and at the narrowest the volume its speaker, rather than be
-            // squeezed to a letter.
-            ViewThatFits(in: .horizontal) {
-                actions(compact: false)
-                actions(compact: true)
-                actions(compact: true, speaker: false)
-            }
-            .controlSize(.small)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .onChange(of: volumeDB, initial: true) { session.preview.volumeDB = PreviewPlayer.storedVolumeDB() }
-    }
-
-    /// Like a track's row, for a song read straight from its file: a spinner
-    /// while it is decoded, and the reason when it cannot be.
-    private func songRow(_ song: AppleMusicSong) -> some View {
-        TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-            let preview = session.preview
-            let id = song.previewID
-            let playing = preview.isPlaying && preview.trackID == id
-            let loading = session.pendingAudition == id
-            let duration = max(song.seconds, 0.001)
-            HStack(spacing: 10) {
-                Button {
-                    if playing {
-                        preview.stop()
-                    } else {
-                        let from = preview.trackID == id && preview.positionSeconds < duration ? preview.positionSeconds : 0
-                        Task {
-                            // Its file may not be known yet: looked up first.
-                            guard let located = await AppleMusicSource.shared.locate([song.id]).first,
-                                  located.block == nil, let url = located.url else { return }
-                            session.auditionFile(url, id: id, fromSeconds: from)
-                        }
-                    }
-                } label: {
-                    if loading {
-                        ProgressView().controlSize(.mini).frame(width: 16)
-                    } else {
-                        Image(systemName: playing ? "stop.fill" : "play.fill").frame(width: 16)
-                    }
-                }
-                .buttonStyle(.borderless)
-                .disabled(song.block != nil || loading)
-                .help(song.block?.reason ?? (playing ? "Stop the preview" : "Preview the song from its file in the Music library"))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(song.artist.map { "\($0) – \(song.title)" } ?? song.title).lineLimit(1).font(.callout)
-                    Slider(value: Binding(
-                        get: { preview.trackID == id ? min(preview.positionSeconds, duration) : 0 },
-                        set: { preview.seek(toSeconds: $0) }), in: 0...duration)
-                        .controlSize(.mini)
-                        .disabled(preview.trackID != id)
-                }
-            }
-        }
-    }
-
-    private func actions(compact: Bool, speaker: Bool = true) -> some View {
-        HStack(spacing: 8) {
-            volume(speaker: speaker)
-            Button {
-                if let id = trackID { session.beatgridRequest = BeatgridRequest(id: id) }
-            } label: {
-                if compact { Image(systemName: "ruler") } else { Text("Beatgrid") }
-            }
-            .fixedSize()
-            .disabled(trackID.flatMap { library.track($0) }?.state != .done)
-            .help("Edit the selected track's beatgrid in the drawer under the timeline")
-            Spacer(minLength: 4)
-            AddModeMenu(session: session)
-        }
-    }
-
-    /// How loud auditioning is, on top of the lanes' resting level - some
-    /// masters are far louder than a mix held to a loudness target.
-    private func volume(speaker: Bool) -> some View {
-        HStack(spacing: 3) {
-            if speaker {
-                Image(systemName: volumeDB > -10 ? "speaker.wave.3" : volumeDB > -20 ? "speaker.wave.2" : "speaker.wave.1")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 18, alignment: .leading)
-            }
-            Slider(value: $volumeDB, in: PreviewPlayer.volumeRange)
-                .controlSize(.mini)
-                .frame(minWidth: 44, maxWidth: 80)
-        }
-        .help("Preview volume: \(volumeDB < -0.05 ? "−" : "")\(String(format: "%.0f", abs(volumeDB))) dB")
-    }
-}
-
 /// Live only, under the preview: Auto, BPM order, and the track Auto would
 /// take next - shown before it happens, so the next decision can be seen
 /// and changed in time.
@@ -1062,36 +865,6 @@ struct LiveAutoBar: View {
         .controlSize(.small)
         .padding(.horizontal, 12)
         .frame(height: 30)
-    }
-}
-
-/// What Return and a double-click in the table do, chosen from every
-/// add mode. Shown whether or not a track is selected, so the choice can be
-/// made before the first one is.
-struct AddModeMenu: View {
-    let session: MixSession
-
-    var body: some View {
-        Menu {
-            item(.plain)
-            item(.end(.noTransition))
-            Divider()
-            ForEach(BeatmixLength.allCases.filter { $0 != .noTransition }) { item(.end($0)) }
-            Divider()
-            ForEach(BeatmixLength.allCases.filter { $0 != .noTransition }) { item(.playhead($0)) }
-            Divider()
-            ForEach(BeatmixLength.allCases.filter { $0 != .noTransition }) { item(.cue($0)) }
-        } label: {
-            Text("Return: \(session.libraryAddMode.shortTitle)")
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help("What Return and double-click do: \(session.libraryAddMode.title)")
-    }
-
-    private func item(_ mode: LibraryAddMode) -> some View {
-        Toggle(mode.title, isOn: Binding(get: { session.libraryAddMode == mode },
-                                         set: { if $0 { session.libraryAddMode = mode } }))
     }
 }
 

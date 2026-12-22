@@ -341,7 +341,8 @@ struct TimelinePanel: View {
         case .pageLeft: return scroll(-1, page: true)
         case .pageRight: return scroll(1, page: true)
         // The menu bar's alone: their keys always have ⌘.
-        case .mixTab, .liveTab, .undo, .redo, .newMix, .openMix, .save, .saveAs, .bounce, .addTracks, .scanFiles:
+        case .mixTab, .liveTab, .undo, .redo, .find, .newMix, .openMix, .save, .saveAs, .bounce, .addTracks,
+             .scanFiles:
             return .ignored
         }
         return .handled

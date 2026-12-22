@@ -43,4 +43,11 @@ nonisolated enum HexColor {
         guard let la = luminance(a), let lb = luminance(b) else { return nil }
         return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
+
+    /// Whether writing on this colour has to be dark. White is kept down to
+    /// 3.5 to 1, below WCAG's 4.5, so the system's blue - 4.0 - keeps the
+    /// white label it has everywhere else on the Mac.
+    static func prefersDarkLabel(_ hex: String) -> Bool {
+        (contrastRatio(hex, "FFFFFF") ?? 21) < 3.5
+    }
 }

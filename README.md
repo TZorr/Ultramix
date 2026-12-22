@@ -42,7 +42,10 @@ unless you ask it to.
   as System Settings › Desktop & Dock says.
 - **Library** — import files or whole folders (MP3, AAC/M4A, WAV, AIFF,
   FLAC). Every track is analysed in the background for tempo, beatgrid and
-  first downbeat, and gets a peak/RMS waveform.
+  first downbeat, and gets a peak/RMS waveform. **⌘F** searches it, and a
+  tempo range narrows it. The button at its foot puts the selected track into
+  the mix, as Return does: at the playhead, at the next cue point, after the
+  clip selected in the timeline or at the end, with a beatmix of 4 to 64 beats.
 - **Apple Music** — the Music app's songs, folders and playlists as a tree
   above the library, read-only. Songs are imported like any file, one by
   one or a whole playlist at a time, and then analysed. Only songs with a
@@ -104,7 +107,7 @@ unless you ask it to.
 - **Cue points** — up to eight marks per song, set with **1**…**8** where the
   song is, pressed again to go there, **⌥1**…**⌥8** to take one away. They
   say where the next record comes in: **At Cue: Beatmix N** in the library's
-  right-click and Return menus starts the beatmix at the next cue of the record
+  right-click menu, or **At Next Cue Point** at its insert button, starts the beatmix at the next cue of the record
   being mixed out of, on that record's nearest bar line. Saved with the track,
   never written by an analyser.
 - **Loops** — drag across the waveform to mark a stretch (**I** and **O** set

@@ -84,6 +84,9 @@ final class Library {
     /// The tracks as the list shows them - sorted, searched, filtered.
     /// Live's Auto takes its next track from here.
     @ObservationIgnored var visibleOrder: [UUID] = []
+    /// Edit › Find asked for the search field: the sidebar gives it the
+    /// keyboard and puts this back.
+    var searchRequested = false
     /// The tracks whose audio must stay in the cache whatever its size: the
     /// ones in the open mix and live set, and the one being auditioned.
     /// Set by the owner, which knows the sessions.

@@ -56,6 +56,9 @@ final class MixSession {
     var libraryAddMode: LibraryAddMode = LibraryAddMode.current {
         didSet { LibraryAddMode.current = libraryAddMode }
     }
+    /// The beatmix last chosen at the library's insert button: what comes
+    /// back after a cut or the plain add, which have none.
+    var insertLength: BeatmixLength = LibraryAddMode.current.length.flatMap { $0 == .noTransition ? nil : $0 } ?? .beats16
     /// What a dragged clip snaps to, or whether it moves at all:
     /// remembered on this Mac.
     var moveMode: MoveMode = MoveMode.current {
@@ -466,6 +469,48 @@ final class MixSession {
         }
     }
 
+    /// Puts one track into the mix after the clip selected in the timeline
+    /// (see `insertClip(afterClip:)`). One undo step.
+    func insertTrackAfterSelection(_ trackID: UUID, beatmix: BeatmixLength) {
+        if let refusal = refusal(adding: [trackID], mode: .after(beatmix)) {
+            message = refusal
+            return
+        }
+        guard let grid = library.grid(for: trackID) else { return }
+        // The first track of a mix goes in as it always does.
+        guard let clip = selection.first, !document.clips.isEmpty else {
+            addTrack(trackID)
+            return
+        }
+        var added: UUID?
+        perform { document in
+            added = try document.insertClip(trackID: trackID, grid: grid, beatmix: beatmix, afterClip: clip, grids: grids)
+        }
+        if let added, document.clips.contains(where: { $0.id == added }) {
+            selection = [added]
+            tool = .clips
+        }
+    }
+
+    /// Why these tracks cannot go in the way `mode` says, as far as that can
+    /// be said before trying; nil when nothing speaks against it.
+    func refusal(adding trackIDs: [UUID], mode: LibraryAddMode) -> String? {
+        guard trackIDs.allSatisfy({ library.grid(for: $0) != nil }) else {
+            return trackIDs.count == 1
+                ? "That track has no beatgrid yet - wait for its analysis to finish."
+                : "Not every one of these tracks has a beatgrid yet - wait for their analysis to finish."
+        }
+        switch mode.position {
+        case .plain, .end: return nil
+        case .playhead, .cue, .after:
+            if trackIDs.count > 1 { return "\(mode.position.title) adds one track at a time." }
+            if mode.position == .after, !document.clips.isEmpty, selection.count != 1 {
+                return "Select the one clip in the timeline that the track goes after."
+            }
+            return nil
+        }
+    }
+
     // MARK: - Loops
 
     /// Puts the region marked in the beatgrid editor into the mix as a
@@ -520,6 +565,12 @@ final class MixSession {
                 return
             }
             insertTrackAtCue(id, beatmix: length)
+        case .after(let length):
+            if let refusal = refusal(adding: trackIDs, mode: mode) {
+                message = refusal
+            } else if let id = trackIDs.first {
+                insertTrackAfterSelection(id, beatmix: length)
+            }
         }
     }
 
