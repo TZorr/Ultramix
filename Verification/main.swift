@@ -6228,6 +6228,53 @@ section("transition bars: a clip's bar nearest to a beat") {
     check(doc.mark(ofClip: a, near: 0, grids: grids) == nil, "none left once it is deleted")
 }
 
+section("outline: a dragged point leaves it as it is, everything else shows in it") {
+    var doc = MixDocument(laneCount: 3)
+    let a = try! doc.addClip(trackID: trackA, grid: testGrid, beatmix: .beats16, grids: grids)
+    let b = try! doc.addClip(trackID: trackB, grid: gridB, beatmix: .beats16, grids: grids)
+    doc.addAutomationNode(clip: a, kind: .volume, beat: 20, value: -6, grids: grids)
+    doc.addAutomationNode(clip: a, part: .bass, kind: .lowPass, beat: 20, value: 0.5, grids: grids)
+    doc.addGesture(AutomationGesture(kind: .pan, start: 40, end: 44, shape: .sine, period: 2, low: 0, high: 1),
+                   clip: a, grids: grids)
+    let outline = doc.outline
+    for (clip, other) in zip(doc.clips, outline.clips) {
+        for part in [nil] + Stem.allCases.map({ Optional($0) }) {
+            let own = part.map { clip.parts[$0].automation } ?? clip.automation
+            let seen = part.map { other.parts[$0].automation } ?? other.automation
+            check(AutomationKind.allCases.allSatisfy { own.has($0) == seen.has($0) } && own.isEmpty == seen.isEmpty
+                  && own.transitions == seen.transitions, "the same kinds and bars: \(part.map(\.name) ?? "clip")")
+        }
+        check(clip.parts.isNeutral == other.parts.isNeutral && clip.parts.playsStems == other.parts.playsStems, "and stems")
+    }
+    check(outline.outline == outline, "it is its own outline")
+    check(outline.placedMarks(grids) == doc.placedMarks(grids) && outline.endBeat(grids) == doc.endBeat(grids)
+          && outline.tempoMap(grids) == doc.tempoMap(grids), "bars, length and tempo as in the mix")
+    var dragged = doc
+    let node = doc.clips[0].automation.volume.first { $0.value == -6 }!
+    dragged.moveAutomationNode(clip: a, kind: .volume, from: node, toBeat: 30, value: -12, grids: grids)
+    check(dragged != doc && dragged.outline == outline, "a point moved: another mix, the same outline")
+    func differs(_ name: String, _ change: (inout MixDocument) -> Void) {
+        var changed = doc
+        change(&changed)
+        check(changed != doc && changed.outline != outline, name)
+    }
+    differs("a clip muted") { $0.setMuted(b, true) }
+    differs("a stem muted") { $0.setPartMuted(a, .vocals, true) }
+    differs("a lane soloed") { $0.lanes[1].solo = true }
+    differs("a tempo point") { $0.setTargetBPM(b, 131) }
+    differs("a clip's first point of a kind") {
+        $0.addAutomationNode(clip: b, kind: .highPass, beat: 200, value: 0.5, grids: grids)
+    }
+    differs("the last of a kind gone") { try! $0.removeAutomation(.pan, onClips: [a]) }
+}
+
+section("names on a clip's strip: readable on every lane colour there is to choose") {
+    let all = LanePalettes.all.flatMap(\.colors) + LaneSettings.defaultColors + LaneSettings.mutedColors
+    let worst = all.map { HexColor.contrastRatio($0, HexColor.nameColor(on: $0)) ?? 0 }.min() ?? 0
+    check(worst >= 4, String(format: "at least 4 to 1, worst %.2f", worst))
+    check(HexColor.nameColor(on: "000000") == "FFFFFF" && HexColor.nameColor(on: "FFFFFF") == HexColor.ink, "white on dark, dark on light")
+}
+
 // MARK: - Summary
 
 print("\(checks) checks, \(failures) failed")

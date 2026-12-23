@@ -239,6 +239,18 @@ nonisolated struct ClipAutomation: Codable, Sendable, Equatable {
         !nodes(kind).isEmpty || gestures.contains { $0.kind == kind }
     }
 
+    /// Which kinds are drawn here, and the transition bars, without the
+    /// course of the curves: a kind that has anything has one point at rest.
+    /// `has` and `isEmpty` say the same of it as of the automation itself.
+    var outline: ClipAutomation {
+        var outline = ClipAutomation()
+        outline.transitions = transitions
+        for kind in AutomationKind.allCases where has(kind) {
+            outline.setNodes(kind, [AutomationNode(beat: 0, value: kind.restValue)])
+        }
+        return outline
+    }
+
     /// Takes everything of one kind off, and leaves the other kinds and the
     /// transition bars.
     mutating func remove(_ kind: AutomationKind) {

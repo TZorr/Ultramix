@@ -2,10 +2,13 @@
 //  TimelineDrawing.swift
 //  Ultramix
 //
-//  Everything static on the timeline in one Canvas: grid, ruler, the tempo
-//  curve with its points, the clips with their waveforms, the automation
-//  curves. The playhead is not here - it moves sixty times a second and lives
-//  in its own overlay, so moving it never redraws any of this.
+//  The timeline in two Canvases, one over the other. The backdrop: grid,
+//  ruler, the tempo curve with its points, the clips with their waveforms. In
+//  front of it what is dragged most: the automation curves, the selection
+//  rectangle, the picked transition's range. Dragging a point redraws the
+//  front alone; with everything in one Canvas each step drew every waveform
+//  again, and the pointer ran ahead of the point. The playhead is in neither -
+//  it moves sixty times a second and lives in its own overlay.
 //
 //  Only what is visible is drawn: waveforms column by column from the pyramid
 //  level with about a bucket per pixel, curves sampled every two pixels. A
@@ -104,15 +107,18 @@ struct TimelineSnapshot {
     /// What a selected clip's border is drawn in; nil is its lane's colour.
     var clipSelection: Color?
     /// Each lane's colour, from the mix - worked out once here, since the
-    /// Canvas cannot reach the session.
+    /// Canvas cannot reach the session - and what a name on it is written in.
     var laneColors: [Color]
+    var nameColors: [Color]
     /// The transition bars, the one picked, and one being drawn (timeline
     /// beats).
     var marks: [PlacedMark]
     var selectedMark: MarkRef?
     var draftMark: ClosedRange<Double>?
 
-    init(session: MixSession, library: Library, tool: TimelineTool, draft: DraftGesture?,
+    /// - Parameter curves: false for the backdrop, which draws none. It then
+    ///   goes by the mix's outline, which a dragged point leaves as it is.
+    init(session: MixSession, library: Library, tool: TimelineTool, curves withCurves: Bool = true, draft: DraftGesture? = nil,
          selection: AutomationSelection? = nil, marquee: CGRect? = nil, accent: Color = .accentColor,
          look: TimelineLook = .standard, clipSelection: Color? = nil,
          draftMark: ClosedRange<Double>? = nil) {
@@ -123,18 +129,19 @@ struct TimelineSnapshot {
         self.clipSelection = clipSelection
         self.draftMark = draftMark
         selectedMark = session.selectedMark
-        marks = session.document.placedMarks(session.grids)
-        let document = session.document
+        let document = withCurves ? session.document : session.outline
+        marks = document.placedMarks(session.grids)
         tempo = session.tempo
         master = document.masterLocked ? document.masterBPM : nil
         laneColors = (0..<Clip.maxLanes).map { LaneStyle.color($0, document) }
+        nameColors = (0..<Clip.maxLanes).map { LaneStyle.color(hex: HexColor.nameColor(on: document.laneColor($0))) }
         laneMask = session.laneMask
         self.tool = tool
         self.draft = draft
         let grids = session.grids
-        var curves = session.plan?.lanes
+        var curves = !withCurves ? [] : session.plan?.lanes
             ?? (0..<Clip.maxLanes).map { LanePlan(document: document, lane: $0, grids: grids) }
-        var partCurves = session.plan?.partLanes ?? (0..<Clip.maxLanes).map { lane in
+        var partCurves = !withCurves ? [] : session.plan?.partLanes ?? (0..<Clip.maxLanes).map { lane in
             Stem.allCases.map { LanePlan(document: document, lane: lane, grids: grids, part: $0) }
         }
         if let draft {
@@ -155,7 +162,7 @@ struct TimelineSnapshot {
         }
         self.curves = curves
         self.partCurves = partCurves
-        let outOfRange = session.plan?.outOfRange ?? []
+        let outOfRange = session.outOfRange
         for clip in document.clips {
             guard let track = library.track(clip.trackID), let grid = track.grid else { continue }
             let geometry = ClipGeometry(clip: clip, grid: grid)
@@ -167,7 +174,7 @@ struct TimelineSnapshot {
                 selected: session.selection.contains(clip.id), muted: clip.muted,
                 locked: clip.locked, looping: clip.looping, outOfRange: outOfRange.contains(clip.id), gainDB: clip.gainDB,
                 pitch: clip.pitch, anchorBeat: clip.anchorBeat, automation: clip.automation,
-                parts: session.document.playedParts(clip), expanded: session.expandedLanes.contains(clip.lane),
+                parts: document.playedParts(clip), expanded: session.expandedLanes.contains(clip.lane),
                 stemWaveforms: library.stemWaveforms[clip.trackID], separating: library.separating[clip.trackID],
                 separated: track.stems?.isCurrent == true,
                 selectedPart: session.selection.contains(clip.id) ? session.selectedPart : nil))
@@ -175,17 +182,48 @@ struct TimelineSnapshot {
     }
 }
 
+/// The timeline without its curves (see the top of this file). It is drawn
+/// again when one of its values changes, or something it reads - and it reads
+/// the mix's outline, never the mix itself.
+struct TimelineBackdrop: View, Equatable {
+    let session: MixSession
+    let library: Library
+    let layout: TimelineLayout
+    let tool: TimelineTool
+    let accent: Color
+    let look: TimelineLook
+    let clipSelection: Color?
+
+    static func == (a: TimelineBackdrop, b: TimelineBackdrop) -> Bool {
+        a.session === b.session && a.library === b.library && a.layout == b.layout && a.tool == b.tool
+            && a.accent == b.accent && a.look == b.look && a.clipSelection == b.clipSelection
+    }
+
+    var body: some View {
+        let snapshot = TimelineSnapshot(session: session, library: library, tool: tool, curves: false,
+                                        accent: accent, look: look, clipSelection: clipSelection)
+        let layout = layout
+        Canvas { context, size in
+            TimelineDrawing.backdrop(&context, size: size, snapshot: snapshot, layout: layout)
+        }
+    }
+}
+
 enum TimelineDrawing {
 
-    static func draw(_ context: inout GraphicsContext, size: CGSize, snapshot: TimelineSnapshot, layout: TimelineLayout) {
+    static func backdrop(_ context: inout GraphicsContext, size: CGSize, snapshot: TimelineSnapshot, layout: TimelineLayout) {
         background(&context, size, snapshot, layout)
         grid(&context, size, snapshot.look, layout)
         ruler(&context, size, layout)
         transitionStrip(&context, size, snapshot, layout)
         tempoLane(&context, size, snapshot, layout)
         for clip in snapshot.clips {
-            self.clip(&context, clip, snapshot.laneColors[clip.lane], snapshot.look, snapshot.clipSelection, (snapshot.tool.kind, snapshot.accent), size, layout)
+            self.clip(&context, clip, snapshot.laneColors[clip.lane], snapshot.nameColors[clip.lane], snapshot.look, snapshot.clipSelection, (snapshot.tool.kind, snapshot.accent), size, layout)
         }
+    }
+
+    static func front(_ context: inout GraphicsContext, size: CGSize, snapshot: TimelineSnapshot, layout: TimelineLayout) {
+        draftBar(&context, snapshot, layout)
         automation(&context, size, snapshot, layout)
         markSpan(&context, size, snapshot, layout)
     }
@@ -323,7 +361,12 @@ enum TimelineDrawing {
                 context.draw(title, at: CGPoint(x: left, y: rect.midY), anchor: .leading)
             }
         }
+    }
+
+    /// A transition bar while it is being drawn.
+    private static func draftBar(_ context: inout GraphicsContext, _ snapshot: TimelineSnapshot, _ layout: TimelineLayout) {
         if let draft = snapshot.draftMark {
+            let accent = snapshot.accent
             let strip = layout.transitionRect.insetBy(dx: 0, dy: 3)
             let rect = CGRect(x: layout.x(draft.lowerBound), y: strip.minY,
                               width: CGFloat((draft.upperBound - draft.lowerBound) * layout.pixelsPerBeat),
@@ -466,7 +509,11 @@ enum TimelineDrawing {
 
     // MARK: - Clips
 
-    private static func clip(_ context: inout GraphicsContext, _ clip: ClipDrawItem, _ laneColor: Color,
+    /// A muted clip's name strip, and the name on it: grey, whatever its lane.
+    private static let mutedStrip = LaneStyle.color(hex: "5D5D63")
+    private static let mutedName = LaneStyle.color(hex: "D8D8DE")
+
+    private static func clip(_ context: inout GraphicsContext, _ clip: ClipDrawItem, _ laneColor: Color, _ nameColor: Color,
                              _ look: TimelineLook, _ selection: Color?, _ active: ActiveKind,
                              _ size: CGSize, _ layout: TimelineLayout) {
         let rect = layout.rect(for: clip.geometry, lane: clip.lane)
@@ -478,10 +525,14 @@ enum TimelineDrawing {
         inner.clip(to: shape)
         if clip.muted { inner.opacity = 0.35 }
         inner.fill(shape, with: .color(color.opacity(look.clipFill)))
+        // Darker than its fill alone: the strip with the name and the
+        // waveform, both in the lane's colour, stand out from it.
+        inner.fill(shape, with: .color(.black.opacity(context.environment.colorScheme == .dark ? 0.4 : 0.12)))
         // The clip's own row: the whole clip, or its top row when expanded.
         let own = layout.rowRect(clip.lane, part: nil)
         let top = rect.minY, bottom = clip.expanded ? own.maxY : rect.maxY
-        let waveRect = CGRect(x: rect.minX, y: top + 17, width: rect.width, height: max(8, bottom - top - 21))
+        let strip = CGRect(x: rect.minX, y: top, width: rect.width, height: TimelineLayout.nameHeight)
+        let waveRect = CGRect(x: rect.minX, y: strip.maxY + 3, width: rect.width, height: max(8, bottom - strip.maxY - 6))
         for segment in clip.segments {
             waveform(&inner, segment, clip.waveform, clip, waveRect, color, size, layout)
         }
@@ -490,7 +541,7 @@ enum TimelineDrawing {
             var seams = Path()
             for segment in clip.segments.dropFirst() {
                 let x = layout.x(segment.start)
-                seams.move(to: CGPoint(x: x, y: rect.minY))
+                seams.move(to: CGPoint(x: x, y: strip.maxY))
                 seams.addLine(to: CGPoint(x: x, y: rect.maxY))
             }
             inner.stroke(seams, with: .color(color.opacity(0.8)), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
@@ -511,12 +562,20 @@ enum TimelineDrawing {
         // vanish into it.
         if clip.outOfRange { title = "⚠︎ " + title }
         let label = clip.locked ? Text("\(Image(systemName: "lock.fill")) \(title)") : Text(title)
-        let titleEnd = automationBadges(&inner, clip.drawnKinds(nil), active, left: max(rect.minX, 0) + 6,
-                                        right: min(rect.maxX, size.width) - 4, top: rect.minY + 3)
-        var titled = inner
+        // The name on a strip of its own in the lane's full colour, parted
+        // from the body by a dark line. Never paler with a muted clip - its
+        // name could not be read - but grey.
+        var head = context
+        head.clip(to: shape)
+        head.fill(Path(strip), with: .color(clip.muted ? mutedStrip : color))
+        head.fill(Path(CGRect(x: strip.minX, y: strip.maxY - 1, width: strip.width, height: 1)), with: .color(.black.opacity(0.45)))
+        let titleEnd = automationBadges(&head, clip.drawnKinds(nil), active, left: max(rect.minX, 0) + 6,
+                                        right: min(rect.maxX, size.width) - 4, top: rect.minY + 1.5)
+        var titled = head
         titled.clip(to: Path(CGRect(x: rect.minX, y: rect.minY, width: max(0, titleEnd - rect.minX), height: rect.height)))
-        titled.draw(label.font(.system(size: 11, weight: .semibold)),
-                    at: CGPoint(x: max(rect.minX, 0) + 6, y: rect.minY + 2), anchor: .topLeading)
+        titled.draw(label.font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(clip.muted ? mutedName : clip.outOfRange ? LaneStyle.color(hex: HexColor.ink) : nameColor),
+                    at: CGPoint(x: max(rect.minX, 0) + 6, y: strip.midY - 0.5), anchor: .leading)
 
         stemBadges(&inner, clip, rect, size)
 
@@ -616,7 +675,7 @@ enum TimelineDrawing {
     /// song is separated: until then all of it is heard.
     private static func stemBadges(_ context: inout GraphicsContext, _ clip: ClipDrawItem, _ rect: CGRect, _ size: CGSize) {
         guard !clip.expanded, clip.separated, Stem.allCases.contains(where: { clip.parts[$0].muted }) else { return }
-        var box = CGRect(x: max(rect.minX, 0) + 6, y: rect.minY + 18, width: 14, height: 13)
+        var box = CGRect(x: max(rect.minX, 0) + 6, y: rect.minY + TimelineLayout.nameHeight + 3, width: 14, height: 13)
         guard min(rect.maxX, size.width) - box.minX >= CGFloat(Stem.allCases.count) * 17 else { return }
         for stem in Stem.allCases {
             let silent = clip.parts[stem].muted
@@ -651,8 +710,9 @@ enum TimelineDrawing {
         let middle = rect.midY
         let half = rect.height / 2
         let count = level.count
-        var peaks = Path()
-        var body = Path()
+        // Each as one closed shape: as a rectangle per pixel the waveforms
+        // were most of what a redraw cost.
+        var peaks = WaveShape(), body = WaveShape()
         var px = x0.rounded(.down)
         while px < x1 {
             let f0 = (layout.beat(px) - segment.fileStart) * framesPerBeat
@@ -666,15 +726,43 @@ enum TimelineDrawing {
                     low = min(low, level.minL[i], level.minR[i])
                     rms = max(rms, level.rmsL[i], level.rmsR[i])
                 }
-                peaks.addRect(CGRect(x: px, y: middle - CGFloat(high) * half, width: 1,
-                                     height: max(1, CGFloat(high - low) * half)))
-                body.addRect(CGRect(x: px, y: middle - CGFloat(rms) * half, width: 1,
-                                    height: max(1, CGFloat(2 * rms) * half)))
+                peaks.add(px, top: middle - CGFloat(high) * half, bottom: middle - CGFloat(low) * half)
+                body.add(px, top: middle - CGFloat(rms) * half, bottom: middle + CGFloat(rms) * half)
+            } else {
+                peaks.close()
+                body.close()
             }
             px += 1
         }
-        context.fill(peaks, with: .color(color.opacity(0.45)))
-        context.fill(body, with: .color(color.opacity(0.9)))
+        peaks.close()
+        body.close()
+        context.fill(peaks.path, with: .color(color.opacity(0.45)))
+        context.fill(body.path, with: .color(color.opacity(0.9)))
+    }
+
+    /// The outline of a wave, a place every point: along its upper edge and
+    /// back along the lower. Never thinner than a point.
+    private struct WaveShape {
+        private(set) var path = Path()
+        private var upper: [CGPoint] = []
+        private var lower: [CGPoint] = []
+
+        mutating func add(_ x: CGFloat, top: CGFloat, bottom: CGFloat) {
+            let spare = max(0, 1 - (bottom - top)) / 2
+            upper.append(CGPoint(x: x, y: top - spare))
+            lower.append(CGPoint(x: x, y: bottom + spare))
+        }
+
+        /// Ends the shape begun, at the right edge of its last point.
+        mutating func close() {
+            guard let top = upper.last, let bottom = lower.last else { return }
+            upper.append(CGPoint(x: top.x + 1, y: top.y))
+            lower.append(CGPoint(x: bottom.x + 1, y: bottom.y))
+            path.addLines(upper + lower.reversed())
+            path.closeSubpath()
+            upper.removeAll(keepingCapacity: true)
+            lower.removeAll(keepingCapacity: true)
+        }
     }
 
     // MARK: - Automation
@@ -735,8 +823,9 @@ enum TimelineDrawing {
             guide.move(to: CGPoint(x: x0, y: rest))
             guide.addLine(to: CGPoint(x: x1, y: rest))
             inner.stroke(guide, with: .color(Color.primary.opacity(0.15)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
-            let bandTop = laneRect.minY + (part == nil ? 3 : 1)
-            let bandHeight = laneRect.height - (part == nil ? 6 : 2)
+            // In the clip's own row the body under the name strip.
+            let bandTop = laneRect.minY + (part == nil ? TimelineLayout.clipInset + TimelineLayout.nameHeight : 1)
+            let bandHeight = laneRect.maxY - (part == nil ? TimelineLayout.clipInset : 1) - bandTop
             func band(_ gesture: AutomationGesture) -> Path? {
                 let start = max(gesture.start + anchor, span.lowerBound)
                 let end = min(gesture.end + anchor, span.upperBound)

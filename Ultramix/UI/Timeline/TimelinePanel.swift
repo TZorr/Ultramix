@@ -2,9 +2,10 @@
 //  TimelinePanel.swift
 //  Ultramix
 //
-//  The timeline view: lane headers on the left, and the scrolling timeline - a
-//  Canvas pinned to the viewport inside a horizontal ScrollView, so the system
-//  provides the scrolling while the drawing only covers what is on screen.
+//  The timeline view: lane headers on the left, and the scrolling timeline -
+//  two Canvases (TimelineDrawing) pinned to the viewport inside a horizontal
+//  ScrollView, so the system provides the scrolling while the drawing only
+//  covers what is on screen.
 //
 //  Every pointer interaction is one DragGesture that decides, when it starts,
 //  what it has hold of: the ruler (scrub), a transition bar (an end, or the
@@ -145,12 +146,11 @@ struct TimelinePanel: View {
                                             laneOrder: heldOrder ?? session.laneOrder, expanded: session.expandedLanes,
                                             tempoHeight: tempoFolded ? TimelineLayout.tempoFoldedHeight
                                                                      : TimelineLayout.tempoOpenHeight)
+                let look = TimelineLook(clipFill: clipFill, gridStrength: gridStrength, laneTint: laneTint)
+                let clipSelection = selectionStyle.color(own: selectionHex, accent: accent)
                 let snapshot = TimelineSnapshot(session: session, library: library, tool: tool, draft: draft,
                                                 selection: automationSelection, marquee: marquee,
-                                                accent: accent,
-                                                look: TimelineLook(clipFill: clipFill, gridStrength: gridStrength,
-                                                                   laneTint: laneTint),
-                                                clipSelection: selectionStyle.color(own: selectionHex, accent: accent),
+                                                accent: accent, look: look, clipSelection: clipSelection,
                                                 draftMark: draftMark)
                 ScrollView(.horizontal) {
                     Color.clear
@@ -159,8 +159,11 @@ struct TimelinePanel: View {
                                height: geometry.size.height)
                         .overlay(alignment: .topLeading) {
                             ZStack(alignment: .topLeading) {
+                                TimelineBackdrop(session: session, library: library, layout: layout, tool: tool,
+                                                 accent: accent, look: look, clipSelection: clipSelection)
+                                    .equatable()
                                 Canvas { context, size in
-                                    TimelineDrawing.draw(&context, size: size, snapshot: snapshot, layout: layout)
+                                    TimelineDrawing.front(&context, size: size, snapshot: snapshot, layout: layout)
                                 }
                                 PlayheadOverlay(session: session, layout: layout, follow: follow,
                                                 accent: accent) { target in
@@ -1163,25 +1166,40 @@ struct PlayheadOverlay: View {
             let beat = session.playheadBeat()
             let x = layout.x(beat)
             let turnPage = follow && session.isPlaying && (x > layout.size.width * 0.88 || x < 0)
-            Canvas { context, size in
-                guard x >= -2, x <= size.width + 2 else { return }
-                var line = Path()
-                line.move(to: CGPoint(x: x, y: 0))
-                line.addLine(to: CGPoint(x: x, y: size.height))
-                context.stroke(line, with: .color(accent.opacity(0.9)), lineWidth: 1.2)
-                var head = Path()
-                head.move(to: CGPoint(x: x - 6, y: 0))
-                head.addLine(to: CGPoint(x: x + 6, y: 0))
-                head.addLine(to: CGPoint(x: x, y: 9))
-                head.closeSubpath()
-                context.fill(head, with: .color(accent))
-            }
-            .allowsHitTesting(false)
+            PlayheadMark(accent: accent)
+                .equatable()
+                .frame(width: PlayheadMark.width, height: layout.size.height)
+                .offset(x: x - PlayheadMark.width / 2)
+                .opacity(x >= -2 && x <= layout.size.width + 2 ? 1 : 0)
+                .allowsHitTesting(false)
             .onChange(of: turnPage) { _, turn in
                 guard turn else { return }
                 let playheadContentX = CGFloat(beat * layout.pixelsPerBeat) + TimelineLayout.leadingPad
                 scroll(max(0, playheadContentX - layout.size.width * 0.1))
             }
+        }
+    }
+}
+
+/// The playhead's line and head, drawn once and then only moved: as a Canvas
+/// the size of the timeline it was that many pixels to fill at every frame.
+private struct PlayheadMark: View, Equatable {
+    let accent: Color
+    static let width: CGFloat = 14
+
+    var body: some View {
+        Canvas { context, size in
+            let x = size.width / 2
+            var line = Path()
+            line.move(to: CGPoint(x: x, y: 0))
+            line.addLine(to: CGPoint(x: x, y: size.height))
+            context.stroke(line, with: .color(accent.opacity(0.9)), lineWidth: 1.2)
+            var head = Path()
+            head.move(to: CGPoint(x: x - 6, y: 0))
+            head.addLine(to: CGPoint(x: x + 6, y: 0))
+            head.addLine(to: CGPoint(x: x, y: 9))
+            head.closeSubpath()
+            context.fill(head, with: .color(accent))
         }
     }
 }
@@ -1212,7 +1230,7 @@ struct MasterTempoHeader: View {
     @Binding var folded: Bool
 
     var body: some View {
-        let document = session.document
+        let document = session.outline
         let locked = document.masterLocked
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 4) {
@@ -1300,10 +1318,10 @@ struct LaneHeaders: View {
     /// - so the lanes above never change their number. The timeline keeps
     /// the same strip free beside it (TimelineLayout.addLaneHeight).
     private var addLaneRow: some View {
-        let count = session.document.lanes.count
+        let count = session.outline.lanes.count
         let full = count >= Clip.maxLanes
         let bottom = order.last
-        let removable = bottom.map { session.document.canRemoveLane($0) } ?? false
+        let removable = bottom.map { session.outline.canRemoveLane($0) } ?? false
         return HStack(spacing: 14) {
             Button {
                 session.addLane()
@@ -1333,7 +1351,7 @@ struct LaneHeaders: View {
     private func removeHelp(bottom: Int?, count: Int) -> String {
         guard let bottom else { return "" }
         if count <= Clip.defaultLanes { return "A mix keeps at least \(Clip.defaultLanes) lanes" }
-        if session.document.clips.contains(where: { $0.lane == bottom }) {
+        if session.outline.clips.contains(where: { $0.lane == bottom }) {
             return "Lane \(LaneStyle.number(bottom)) still holds clips - move or delete them to remove it"
         }
         return "Remove the bottom lane, Lane \(LaneStyle.number(bottom))"
@@ -1344,7 +1362,7 @@ struct LaneHeaders: View {
     /// their rows.
     @ViewBuilder
     private func laneHeader(_ lane: Int) -> some View {
-        let state = session.document.lanes[lane]
+        let state = session.outline.lanes[lane]
         let expanded = session.expandedLanes.contains(lane)
         LaneRowLayout(expanded: expanded) {
             HStack(spacing: 0) {
@@ -1357,9 +1375,9 @@ struct LaneHeaders: View {
                         // handed a plain Bool, since a TimelineView's child
                         // only redraws when its inputs change.
                         TimelineView(.periodic(from: .now, by: 0.1)) { _ in
-                            LanePlayMark(on: session.isPlaying && session.document.soundingLanes(
+                            LanePlayMark(on: session.isPlaying && session.outline.soundingLanes(
                                 atBeat: session.playheadBeat(), grids: session.grids, laneMask: session.laneMask
-                            ).contains(lane), color: LaneStyle.color(lane, session.document))
+                            ).contains(lane), color: LaneStyle.color(lane, session.outline))
                         }
                     }
                     HStack(spacing: 4) {
@@ -1389,7 +1407,7 @@ struct LaneHeaders: View {
                     HStack(spacing: 3) {
                         Text(stem.name.capitalized)
                             .font(.caption2)
-                            .foregroundStyle(session.document.stemAudible(lane: lane, stem) ? .secondary : .tertiary)
+                            .foregroundStyle(session.outline.stemAudible(lane: lane, stem) ? .secondary : .tertiary)
                         Spacer(minLength: 4)
                         LaneToggle(title: "M", on: state.mutedStems.contains(stem), tint: .yellow, compact: true) {
                             session.toggleStemMute(lane, stem)
@@ -1418,7 +1436,7 @@ struct LaneHeaders: View {
                 let row = expanded ? CGFloat(LaneGeometry.rows(laneHeight: Double(height)).clip) : height
                 ZStack(alignment: .topLeading) {
                     LaneColorButton(session: session, lane: lane)
-                    LaneExpandButton(on: expanded, laneHex: session.document.laneColor(lane)) {
+                    LaneExpandButton(on: expanded, laneHex: session.outline.laneColor(lane)) {
                         session.setLaneExpanded(lane, !expanded)
                     }
                     .help(expanded ? "Fold the stems of lane \(LaneStyle.number(lane)) away"
@@ -1541,7 +1559,7 @@ struct LaneColorButton: View {
     var body: some View {
         Button { showing = true } label: {
             Self.shape
-                .fill(LaneStyle.color(lane, session.document))
+                .fill(LaneStyle.color(lane, session.outline))
                 .frame(width: Self.width)
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -1577,10 +1595,10 @@ struct LaneColorPicker: View {
     static let swatch: CGFloat = 23
     static let gap: CGFloat = 5
 
-    private var current: String { session.document.laneColor(lane) }
+    private var current: String { session.outline.laneColor(lane) }
     /// Whether the lane was given its colour, rather than taking it by its
     /// place.
-    private var chosen: Bool { session.document.lanes[lane].color != nil }
+    private var chosen: Bool { session.outline.lanes[lane].color != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1612,7 +1630,7 @@ struct LaneColorPicker: View {
                 Text("Automatic colours").font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Picker("Automatic colours", selection: Binding(
-                    get: { LanePalettes.palette(session.document.lanePalette).id },
+                    get: { LanePalettes.palette(session.outline.lanePalette).id },
                     set: { id in session.perform { $0.setLanePalette(id) } })) {
                     ForEach(LanePalettes.all) { Text($0.name).tag($0.id) }
                 }
@@ -1676,7 +1694,7 @@ struct LaneColorPicker: View {
 
     /// The colour well, recording the document once per popover visit.
     private var well: Binding<Color> {
-        Binding(get: { LaneStyle.color(lane, session.document) }) { color in
+        Binding(get: { LaneStyle.color(lane, session.outline) }) { color in
             guard let hex = HexColor.normalized(AppAccent.hex(color)), hex != current else { return }
             if !recorded {
                 session.beginGesture()

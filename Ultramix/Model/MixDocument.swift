@@ -121,6 +121,20 @@ nonisolated struct MixDocument: Codable, Sendable, Equatable {
         clips.compactMap { geometry($0, grids)?.end }.max() ?? 0
     }
 
+    /// The mix without the course of its curves (ClipAutomation.outline).
+    /// Dragging a point changes the mix and leaves this as it is, so a view
+    /// that shows no curve goes by it and has nothing to redraw.
+    var outline: MixDocument {
+        var outline = self
+        for i in outline.clips.indices {
+            outline.clips[i].automation = clips[i].automation.outline
+            for stem in Stem.allCases where !clips[i].parts[stem].automation.isEmpty {
+                outline.clips[i].parts[stem].automation = clips[i].parts[stem].automation.outline
+            }
+        }
+        return outline
+    }
+
     // MARK: - File
 
     enum CodingKeys: String, CodingKey {

@@ -77,7 +77,7 @@ enum LaneStyle {
     }
 }
 
-struct TimelineLayout {
+struct TimelineLayout: Equatable {
     static let rulerHeight: CGFloat = 26
     /// The strip of transition bars, between the ruler and the tempo lane.
     static let transitionHeight: CGFloat = 18
@@ -88,30 +88,45 @@ struct TimelineLayout {
     /// Room before beat 0, so the first clip's edge can be grabbed.
     static let leadingPad: CGFloat = 12
 
-    var pixelsPerBeat: Double
-    var scrollX: CGFloat
-    var size: CGSize
+    /// The strip across the top of a clip that carries its name.
+    static let nameHeight: CGFloat = 16
+    /// Free above and below a clip in its lane.
+    static let clipInset: CGFloat = 5
+
+    let pixelsPerBeat: Double
+    let scrollX: CGFloat
+    let size: CGSize
     /// Which lane each row shows, top to bottom. A, B, C in a mix; the live
     /// set reorders them (see LiveSet.compacted). Everything that places a
     /// lane or finds one under the pointer goes through here, so drawing,
     /// hits and drops follow the order together.
-    var laneOrder: [Int] = Array(0..<Clip.defaultLanes)
+    let laneOrder: [Int]
     /// The lanes shown with a row per stem under each clip (LaneGeometry).
-    var expanded: Set<Int> = []
-    var tempoHeight: CGFloat = TimelineLayout.tempoOpenHeight
+    let expanded: Set<Int>
+    let tempoHeight: CGFloat
+    /// Each row's height, top to bottom. Worked out once: a curve asks for
+    /// its row at every other pixel.
+    private let heights: [CGFloat]
+
+    init(pixelsPerBeat: Double, scrollX: CGFloat, size: CGSize, laneOrder: [Int] = Array(0..<Clip.defaultLanes),
+         expanded: Set<Int> = [], tempoHeight: CGFloat = TimelineLayout.tempoOpenHeight) {
+        self.pixelsPerBeat = pixelsPerBeat
+        self.scrollX = scrollX
+        self.size = size
+        self.laneOrder = laneOrder
+        self.expanded = expanded
+        self.tempoHeight = tempoHeight
+        let top = Self.rulerHeight + Self.transitionHeight + tempoHeight
+        heights = LaneGeometry.heights(total: Double(size.height - top - Self.addLaneHeight),
+                                       expanded: laneOrder.map { expanded.contains($0) })
+            .map { CGFloat($0) }
+    }
 
     /// Where the clip lanes begin.
     var lanesTop: CGFloat { Self.rulerHeight + Self.transitionHeight + tempoHeight }
 
     /// The strip under the last lane where "+ Lane" sits in the header.
     static let addLaneHeight: CGFloat = 28
-
-    /// Each row's height, top to bottom.
-    private var heights: [CGFloat] {
-        LaneGeometry.heights(total: Double(size.height - lanesTop - Self.addLaneHeight),
-                             expanded: laneOrder.map { expanded.contains($0) })
-            .map { CGFloat($0) }
-    }
 
     var transitionRect: CGRect {
         CGRect(x: 0, y: Self.rulerHeight, width: size.width, height: Self.transitionHeight)
@@ -130,7 +145,6 @@ struct TimelineLayout {
 
     func laneRect(_ lane: Int) -> CGRect {
         let row = laneOrder.firstIndex(of: lane) ?? lane
-        let heights = heights
         let top = heights.prefix(row).reduce(lanesTop, +)
         return CGRect(x: 0, y: top, width: size.width, height: row < heights.count ? heights[row] : 0)
     }
@@ -181,7 +195,7 @@ struct TimelineLayout {
 
     /// A clip's box in its lane.
     func rect(for geometry: ClipGeometry, lane: Int) -> CGRect {
-        let box = laneRect(lane).insetBy(dx: 0, dy: 5)
+        let box = laneRect(lane).insetBy(dx: 0, dy: Self.clipInset)
         return CGRect(x: x(geometry.start), y: box.minY,
                       width: CGFloat(geometry.length * pixelsPerBeat), height: box.height)
     }
@@ -189,9 +203,14 @@ struct TimelineLayout {
     // MARK: - Automation values
 
     /// Where a row's automation values run: the row, less a margin - a
-    /// smaller one in a stem's thin row.
+    /// smaller one in a stem's thin row. In the clip's own row they stay
+    /// under the strip with its name, as long as that leaves 36 points; a
+    /// lower row lets the curve run over the strip rather than squash it.
     private func valueBox(_ lane: Int, _ part: Stem?) -> CGRect {
-        rowRect(lane, part: part).insetBy(dx: 0, dy: part == nil ? 10 : 3)
+        let row = rowRect(lane, part: part)
+        guard part == nil else { return row.insetBy(dx: 0, dy: 3) }
+        let top = min(Self.clipInset + Self.nameHeight + 5, max(10, row.height - 46))
+        return CGRect(x: row.minX, y: row.minY + top, width: row.width, height: row.height - top - 10)
     }
 
     func y(value: Double, kind: AutomationKind, lane: Int, part: Stem? = nil) -> CGFloat {

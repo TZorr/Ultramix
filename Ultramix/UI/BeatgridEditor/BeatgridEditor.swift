@@ -263,7 +263,7 @@ struct BeatgridEditor: View {
     /// title.
     private func analysisMenu(_ track: Track) -> some View {
         let current = track.bpm ?? 120
-        let mix = session.document.masterBPM ?? session.document.projectBPM
+        let mix = session.outline.masterBPM ?? session.outline.projectBPM
         return Menu("Analysis") {
             Button(String(format: "Re-analyse near Mix Tempo (%.1f BPM)", mix)) {
                 library.reanalyse(trackID, nearBPM: mix, clearCorrection: true)
@@ -503,7 +503,7 @@ struct BeatgridEditor: View {
     /// view and the selected line move.
     private func playheadButton(grid: SourceGrid, compact: Bool = false) -> some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { _ in
-            let seconds = session.document.sourceSeconds(ofTrack: trackID, atBeat: session.playheadBeat(),
+            let seconds = session.outline.sourceSeconds(ofTrack: trackID, atBeat: session.playheadBeat(),
                                                          grids: session.grids)
             Button {
                 guard let seconds else { return }

@@ -44,6 +44,15 @@ nonisolated enum HexColor {
         return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
     }
 
+    /// Near-black, for writing on a light colour.
+    static let ink = "16161A"
+
+    /// What a name on this colour is written in: white or near-black,
+    /// whichever stands out more.
+    static func nameColor(on hex: String) -> String {
+        (contrastRatio(hex, "FFFFFF") ?? 0) > (contrastRatio(hex, ink) ?? 21) ? "FFFFFF" : ink
+    }
+
     /// Whether writing on this colour has to be dark. White is kept down to
     /// 3.5 to 1, below WCAG's 4.5, so the system's blue - 4.0 - keeps the
     /// white label it has everywhere else on the Mac.

@@ -72,7 +72,7 @@ struct TransportControls: View {
                 }
                 .buttonStyle(.borderless)
                 PositionReadout(beat: session.playheadBeat(), tempo: session.tempo,
-                                master: session.document.masterLocked)
+                                master: session.outline.masterLocked)
             }
             .padding(.leading, Self.edge)
             .frame(width: Self.size.width, height: Self.size.height, alignment: .leading)

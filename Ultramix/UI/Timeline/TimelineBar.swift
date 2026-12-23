@@ -191,7 +191,7 @@ struct StatusLine: View {
     }
 
     private var summary: String {
-        let clips = session.document.clips.count
+        let clips = session.outline.clips.count
         // A dropped song stays invisible until it is analysed; this says
         // that something is on its way.
         let waiting = session.awaitingPlacement.count
@@ -204,14 +204,14 @@ struct StatusLine: View {
     private var selection: String {
         if let ref = session.selectedMark {
             let grids = session.grids
-            guard let mark = session.document.placedMarks(grids).first(where: { $0.ref == ref }),
-                  let transition = session.document.transition(over: mark.start, mark.end, grids: grids)
+            guard let mark = session.outline.placedMarks(grids).first(where: { $0.ref == ref }),
+                  let transition = session.outline.transition(over: mark.start, mark.end, grids: grids)
             else { return "Transition selected" }
             return "\(mark.title) · Lane \(LaneStyle.number(transition.outgoingLane)) → Lane \(LaneStyle.number(transition.incomingLane))"
         }
         let count = session.selection.count
         guard count == 1, let id = session.selection.first,
-              let clip = session.document.clips.first(where: { $0.id == id }) else {
+              let clip = session.outline.clips.first(where: { $0.id == id }) else {
             return count == 0 ? "Nothing selected" : "\(count) clips selected"
         }
         let lane = "Lane \(LaneStyle.number(clip.lane))"

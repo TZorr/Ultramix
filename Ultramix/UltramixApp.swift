@@ -266,7 +266,7 @@ struct MixCommands: Commands {
                 session?.autoCrossfade()
             }
             .menuBarKey(.applyTransition)
-            .disabled((session?.document.clips.count ?? 0) < 2)
+            .disabled((session?.outline.clips.count ?? 0) < 2)
             Button("Delete Transition") {
                 if let session, let mark = session.transitionToDelete { session.deleteTransition(mark.ref) }
             }
@@ -281,7 +281,7 @@ struct MixCommands: Commands {
                     }
                 }
             }
-            .disabled((session?.document.clips.count ?? 0) < 2)
+            .disabled((session?.outline.clips.count ?? 0) < 2)
         }
         CommandMenu("Transport") {
             Button("Play / Pause") { session?.togglePlay() }

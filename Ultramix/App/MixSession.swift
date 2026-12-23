@@ -80,7 +80,7 @@ final class MixSession {
     /// The editor works on the library's track, never on a clip, so a track
     /// not yet in the mix is as editable as one that is.
     var beatgridTarget: UUID? {
-        let tracks = Set(document.clips.filter { selection.contains($0.id) }.map(\.trackID))
+        let tracks = Set(outline.clips.filter { selection.contains($0.id) }.map(\.trackID))
         let fromClips = tracks.count == 1 ? tracks.first : nil
         let fromLibrary = library.selection.count == 1 ? library.selection.first : nil
         return lastPick == .library ? fromLibrary ?? fromClips : fromClips ?? fromLibrary
@@ -111,11 +111,23 @@ final class MixSession {
         // Every change reaches the rows at once, whichever way it came: an
         // edit, undo, or a clip let go of.
         didSet {
+            // Equal values reach nobody: a dragged point changes neither.
+            outline = document.outline
+            usedTracks = Set(document.clips.map(\.trackID))
             if isLive { liveOrder = LiveSet.compacted(liveOrder, before: oldValue, after: document) }
             if document.lanes.count != oldValue.lanes.count { fitLaneOrder() }
             if let mark = selectedMark, !document.hasMark(mark) { selectedMark = nil }
         }
     }
+    /// The mix without the course of its curves (MixDocument.outline). What
+    /// shows no curve reads this one, not `document`: a view that reads
+    /// `document` is worked out again on every step of a dragged point, and
+    /// the library, the inspector and the menus together cost more than the
+    /// step itself.
+    private(set) var outline = MixDocument()
+    /// The songs in the mix. Stored for the same reason: the library's whole
+    /// list hangs on it.
+    private(set) var usedTracks: Set<UUID> = []
     private(set) var fileURL: URL?
     private(set) var isDirty = false
     var selection: Set<UUID> = [] {
@@ -192,9 +204,14 @@ final class MixSession {
     private(set) var canRedo = false
     @ObservationIgnored private var history = UndoHistory<MixDocument>()
 
-    /// The plan the engine is playing, for the view's tempo readout and the
-    /// warnings it shows on clips.
+    /// The plan the engine is playing, for the curves the timeline draws.
+    /// A new one with every change; its tempo and its warnings are beside it,
+    /// so that who needs only those hears only of those.
     private(set) var plan: RenderPlan?
+    /// The tempo the engine is playing.
+    private(set) var tempo = MixDocument().tempoMap { _ in nil }
+    /// Clips whose tempo leaves the stretcher's range somewhere.
+    private(set) var outOfRange: Set<UUID> = []
 
     /// The mixes in the working directory's Mixes folder, newest first, for
     /// File › Open Mix.
@@ -250,17 +267,13 @@ final class MixSession {
         return { library.grid(for: $0) }
     }
 
-    var tempo: TempoMap { plan?.tempo ?? document.tempoMap(grids) }
-
     // MARK: - Editing
 
     var title: String {
         isLive ? "Live Set" : fileURL?.deletingPathExtension().lastPathComponent ?? "Untitled Mix"
     }
 
-    var endBeat: Double { document.endBeat(grids) }
-
-    var usedTracks: Set<UUID> { Set(document.clips.map(\.trackID)) }
+    var endBeat: Double { outline.endBeat(grids) }
 
     /// - Parameter quiet: a refused change says nothing. A drag that runs
     ///   into a neighbouring clip simply stops there; a message box on every
@@ -655,7 +668,7 @@ final class MixSession {
     }
 
     /// The lanes on which a clip is one thing, its stems included.
-    private var foldedLanes: Set<Int> { Set(document.lanes.indices).subtracting(expandedLanes) }
+    private var foldedLanes: Set<Int> { Set(outline.lanes.indices).subtracting(expandedLanes) }
 
     /// Deletes one kind of automation from the selected clips, or from the
     /// stem row picked on the one selected; one undo step.
@@ -668,15 +681,15 @@ final class MixSession {
     /// Whether these clips - or this stem of them - have automation of a
     /// kind to delete.
     func hasAutomation(_ kind: AutomationKind, clips ids: Set<UUID>, part: Stem?) -> Bool {
-        document.hasAutomation(kind, onClips: ids, part: part, wholeLanes: foldedLanes)
+        outline.hasAutomation(kind, onClips: ids, part: part, wholeLanes: foldedLanes)
     }
 
     /// The bar a Delete Transition key means: the one picked, or that of the
     /// one selected clip nearest to the playhead.
     var transitionToDelete: PlacedMark? {
-        if let ref = selectedMark { return document.placedMarks(grids).first { $0.ref == ref } }
+        if let ref = selectedMark { return outline.placedMarks(grids).first { $0.ref == ref } }
         guard selection.count == 1, let id = selection.first else { return nil }
-        return document.mark(ofClip: id, near: playheadBeat(), grids: grids)
+        return outline.mark(ofClip: id, near: playheadBeat(), grids: grids)
     }
 
     func deleteTransition(_ ref: MarkRef) {
@@ -686,7 +699,7 @@ final class MixSession {
 
     /// The songs of the selected clips.
     var selectedTracks: Set<UUID> {
-        Set(document.clips.filter { selection.contains($0.id) }.map(\.trackID))
+        Set(outline.clips.filter { selection.contains($0.id) }.map(\.trackID))
     }
 
     /// Writes a transition over the overlaps of the selected clips, or over
@@ -785,9 +798,10 @@ final class MixSession {
     /// Mute and solo resolved into the renderer's lane mask: a lane is heard
     /// when it is not muted and either nothing is soloed or it is.
     var laneMask: Int {
-        let anySolo = document.lanes.contains { $0.solo }
+        let lanes = outline.lanes
+        let anySolo = lanes.contains { $0.solo }
         var mask = 0
-        for (lane, state) in document.lanes.enumerated() where !state.muted && (!anySolo || state.solo) {
+        for (lane, state) in lanes.enumerated() where !state.muted && (!anySolo || state.solo) {
             mask |= 1 << lane
         }
         return mask
@@ -801,7 +815,7 @@ final class MixSession {
 
     /// The lanes top to bottom: in order in a mix, the live set's own order
     /// in a live set.
-    var laneOrder: [Int] { isLive ? liveOrder : Array(document.lanes.indices) }
+    var laneOrder: [Int] { isLive ? liveOrder : Array(outline.lanes.indices) }
 
     /// After the number of lanes changed - added, removed, undone, a mix
     /// opened: the live order keeps the lanes it had, in its order, and
@@ -833,7 +847,7 @@ final class MixSession {
     }
 
     var liveSubtitle: String {
-        let count = document.clips.count
+        let count = outline.clips.count
         return "\(count) of \(LiveSet.clipLimit) clips"
     }
 
@@ -902,6 +916,8 @@ final class MixSession {
         }
         engine.setLaneMask(laneMask)
         plan = engine.currentPlan
+        tempo = plan?.tempo ?? document.tempoMap(grids)
+        outOfRange = plan?.outOfRange ?? []
         // A track whose audio the cache's size limit took is silent in this
         // plan; it is decoded now, and the mix rebuilt when it is there.
         // Earliest clips first: they are the ones heard first.

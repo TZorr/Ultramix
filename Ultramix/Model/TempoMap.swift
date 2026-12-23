@@ -32,7 +32,11 @@ nonisolated struct TempoPoint: Equatable, Sendable, Codable {
     var rampStart: Double? = nil
 }
 
-nonisolated struct TempoMap: Sendable {
+nonisolated struct TempoMap: Sendable, Equatable {
+    /// The table is worked out from these two.
+    static func == (a: TempoMap, b: TempoMap) -> Bool {
+        a.originSeconds == b.originSeconds && a.points == b.points
+    }
 
     /// Wide enough for any real track played at half or double speed; narrow
     /// enough that a corrupt value cannot build a table of millions of beats

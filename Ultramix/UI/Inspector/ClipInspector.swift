@@ -27,7 +27,7 @@ struct ClipInspector: View {
         if let mark = session.selectedMark {
             TransitionInspector(session: session, library: library, ref: mark)
         } else if session.selection.count == 1, let id = session.selection.first,
-           let clip = session.document.clips.first(where: { $0.id == id }),
+           let clip = session.outline.clips.first(where: { $0.id == id }),
            let track = library.track(clip.trackID) {
             form(clip, track)
         } else if session.selection.count > 1 {
@@ -76,7 +76,7 @@ struct ClipInspector: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 7) {
                 Circle()
-                    .fill(LaneStyle.color(clip.lane, session.document))
+                    .fill(LaneStyle.color(clip.lane, session.outline))
                     .frame(width: 9, height: 9)
                 Text(session.selectedPart.map { "Stem · \($0.name.capitalized) · Lane \(LaneStyle.number(clip.lane))" }
                      ?? "Clip · Lane \(LaneStyle.number(clip.lane))")
@@ -155,7 +155,7 @@ struct ClipInspector: View {
         let native = track.bpm ?? 0
         // Under a locked master the point's own tempo is kept but not heard;
         // changing it there would be an edit nobody can hear.
-        let master = session.document.masterLocked ? session.document.masterBPM : nil
+        let master = session.outline.masterLocked ? session.outline.masterBPM : nil
         InspectorRow("At its point") {
             BPMField(value: clip.targetBPM ?? native, fractionDigits: 2, showsSet: false, inBox: true) { value in
                 session.perform { $0.setTargetBPM(clip.id, abs(value - native) < 0.0005 ? nil : value) }
@@ -180,7 +180,7 @@ struct ClipInspector: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 2)
         }
-        if session.plan?.outOfRange.contains(clip.id) == true {
+        if session.outOfRange.contains(clip.id) {
             Label("Tempo outside 0.5×–2× of the track", systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
         }
@@ -278,7 +278,7 @@ struct ClipInspector: View {
         let profiles = library.loudness
         let target = target
         let own = ClipLoudness.lufs(clip, grids, { profiles[$0] }, target: target)
-        let reference = session.document.matchReference(for: clip.id, grids: grids)
+        let reference = session.outline.matchReference(for: clip.id, grids: grids)
         let referenceLUFS = reference.flatMap { ClipLoudness.lufs($0, grids, { profiles[$0] }) }
         InspectorRow("Loudness") {
             InspectorValue(text: own.map { String(format: "%.1f LUFS", $0) } ?? "– LUFS")
@@ -398,7 +398,7 @@ private struct TransitionCard: View {
     /// The two lanes the clip hands over between: where it goes out, or else
     /// where it comes in. With no overlap yet, its own beside a grey.
     private var colors: (outgoing: Color, incoming: Color) {
-        let document = session.document
+        let document = session.outline
         let all = document.transitions(session.grids)
         guard let transition = all.first(where: { $0.outgoing == clip.id }) ?? all.first(where: { $0.incoming == clip.id }) else {
             return (LaneStyle.color(clip.lane, document), Color(white: 0.6))
