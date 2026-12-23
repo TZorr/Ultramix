@@ -6,7 +6,7 @@ A native macOS DJ mix editor: build a complete mix on a beat-based timeline
 before the party, hear every transition while you shape it, and bounce the
 finished set to WAV or MP3.
 
-![Ultramix 1.11.0: the library sidebar with the search field, the tempo range, playlists and the Apple Music playlists above the songs found; at its foot the insert button in the accent colour, its options open with the positions At Playhead, At Next Cue Point, After Selected Clip, At End of Mix and At End, Without Points, and the mix lengths 4 to 64; beside it the inspector for American Dream, with Lock, Loop and Mute, the preview of an Air Fade above the Apply Transition button, and Tempo, Level, Key and Grid; on the timeline three Donny Benet songs mixed into each other, lane 1 expanded into rows for drums, bass, vocals and other, with VOL and HPF labels on the clips and the tempo curve above; below, the beatgrid drawer with the waveform and the grid-fit bar](screenshot.png)
+![Ultramix 1.12.0: the library sidebar with the search field, the tempo range, playlists and the Apple Music playlists above the songs; at its foot the insert button in the accent colour, its options open with the positions At Playhead, At Next Cue Point, After Selected Clip, At End of Mix and At End, Without Points, and the mix lengths 4 to 64; beside it the inspector for a beatmix from lane 1 to lane 2, with a picture of the handover, the moves of volume, LPF, HPF and pan, and its range in bars; on the timeline two songs mixed into each other, each with its name on a strip in the lane's colour, lane 1 expanded into rows for drums, bass, vocals and other, with VOL and LPF labels on the clips and the tempo curve above](screenshot.png)
 
 Swift, SwiftUI and AVFoundation, Apple Silicon only.
 
@@ -171,7 +171,8 @@ unless you ask it to.
 - **Automation** — volume (fader taper), pan, low-pass and high-pass on each
   clip, as exact nodes or as drawn step/sine/triangle gestures. **Rec**
   records the lane knobs into the clip under the playhead while the mix
-  plays (Touch). The volume shows as a line over every waveform, and small
+  plays (Touch). The volume shows as a line over every waveform, below the
+  strip in the lane's colour that carries the clip's name, and small
   VOL, PAN, LPF and HPF labels on a clip or stem row name what is drawn
   there, whichever tool is chosen; the kind the tool edits is in the accent
   colour. A right-click deletes one kind of it, all
