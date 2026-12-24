@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ultramix – free DJ mix editor for macOS by T'Zorr</title>
+<meta name="description" content="The official page of Ultramix by T'Zorr: a free, open-source Mac app for arranging a whole DJ set on a timeline, with beatmatched transitions, stems and WAV or MP3 export.">
+<link rel="canonical" href="https://tzorr.github.io/Ultramix/">
+<link rel="icon" type="image/png" href="icon.png">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#161617">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Ultramix">
+<meta property="og:title" content="Ultramix – free DJ mix editor for macOS by T'Zorr">
+<meta property="og:description" content="Arrange a whole DJ set on a timeline before the party. Free and open source, for Apple Silicon Macs.">
+<meta property="og:url" content="https://tzorr.github.io/Ultramix/">
+<meta property="og:image" content="https://tzorr.github.io/Ultramix/ultramix-window.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Ultramix",
+  "description": "A free, open-source Mac app for arranging a whole DJ set on a beat-based timeline.",
+  "url": "https://tzorr.github.io/Ultramix/",
+  "image": "https://tzorr.github.io/Ultramix/icon.png",
+  "screenshot": "https://tzorr.github.io/Ultramix/ultramix-window.jpg",
+  "applicationCategory": "MultimediaApplication",
+  "operatingSystem": "macOS 26.5 or later, Apple Silicon",
+  "downloadUrl": "https://github.com/TZorr/Ultramix/releases/latest",
+  "sameAs": "https://github.com/TZorr/Ultramix",
+  "license": "https://github.com/TZorr/Ultramix/blob/main/LICENSE",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
+  "author": { "@type": "Person", "name": "T'Zorr", "url": "https://github.com/TZorr" }
+}
+</script>
+<style>
+:root {
+  --ground: #161617;
+  --panel: #1f1f20;
+  --line: #353537;
+  --text: #f1f0ee;
+  --soft: #b3b1ad;
+  --accent: #fb6483;
+  --blue: #4a86d8;
+  --orange: #d08210;
+  --teal: #4fd0c4;
+  --yellow: #dcb03c;
+  --lilac: #b48df0;
+  --gap: clamp(20px, 5vw, 56px);
+}
+* { box-sizing: border-box; }
+html { color-scheme: dark; -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--ground);
+  color: var(--text);
+  font: 17px/1.6 -apple-system, BlinkMacSystemFont, "Helvetica Neue", "Segoe UI", sans-serif;
+}
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 var(--gap); }
+a { color: inherit; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+h1, h2, h3, p { margin: 0; }
+h2 { font-size: clamp(27px, 3.6vw, 40px); line-height: 1.12; letter-spacing: -.022em; font-weight: 700; text-wrap: balance; }
+h3 { font-size: 19px; line-height: 1.3; font-weight: 650; }
+.soft { color: var(--soft); }
+
+header { padding: clamp(32px, 6vw, 72px) 0 0; }
+.name { display: flex; align-items: center; gap: 14px; margin-bottom: clamp(24px, 4vw, 40px); }
+.name img { width: 64px; height: 64px; display: block; }
+.name h1 { font-size: 26px; line-height: 1.15; letter-spacing: -.01em; }
+.name p { font-size: 15px; line-height: 1.4; color: var(--soft); }
+.lead { display: grid; grid-template-columns: 1.15fr 1fr; gap: 28px 56px; align-items: end; }
+.claim { font-size: clamp(38px, 6vw, 70px); line-height: 1.01; letter-spacing: -.035em; font-weight: 750; text-wrap: balance; }
+.lead .soft { max-width: 34em; }
+.get { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 12px; }
+.button { display: inline-block; padding: 11px 20px; border-radius: 9px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); }
+.button:hover { border-color: var(--soft); }
+.button.main { background: var(--accent); border-color: var(--accent); color: #1c0b10; }
+.button.main:hover { background: #ff7f9a; border-color: #ff7f9a; }
+.needs { font-size: 15px; }
+.shot { margin: clamp(32px, 5vw, 56px) auto 0; max-width: 1400px; padding: 0 clamp(0px, 2.5vw, 32px); }
+.shot img { display: block; width: 100%; height: auto; border-radius: 12px; }
+
+section.wrap { padding-top: clamp(56px, 9vw, 112px); }
+
+.handover { display: grid; grid-template-columns: 1fr 1.35fr; gap: 28px 64px; align-items: center; }
+.handover h2 + p { margin-top: 18px; }
+.handover p + p { margin-top: 14px; }
+.curve { margin: 0; }
+.curve svg { display: block; width: 100%; height: auto; }
+.curve text { font: 600 15px -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; }
+
+.lanes { margin: 32px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.lanes li {
+  display: grid; grid-template-columns: minmax(180px, 1fr) 2.6fr; gap: 6px 40px;
+  padding: 24px 0 24px 32px; border-bottom: 1px solid var(--line);
+  position: relative;
+}
+.lanes li::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 12px; background: var(--lane); }
+.lanes p { color: var(--soft); max-width: 62ch; }
+
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 48px 64px; }
+.pair h2 { margin-bottom: 18px; }
+.pair p + p { margin-top: 14px; }
+.steps { margin: 0; padding-left: 1.3em; }
+.steps li + li { margin-top: 10px; }
+.steps li::marker { color: var(--soft); }
+code { font: 14px/1.5 ui-monospace, "SF Mono", Menlo, monospace; background: var(--panel); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; overflow-wrap: anywhere; }
+
+.origin { background: var(--panel); margin-top: clamp(56px, 9vw, 112px); padding: clamp(40px, 6vw, 72px) 0; }
+.origin h2 { margin-bottom: 18px; }
+.origin p { max-width: 64ch; }
+.origin p + p { margin-top: 14px; }
+.links { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 28px 0 0; padding: 0; list-style: none; }
+footer { padding: 28px 0 40px; font-size: 15px; color: var(--soft); }
+
+@media (max-width: 800px) {
+  .lead, .handover, .pair { grid-template-columns: minmax(0, 1fr); }
+  .lanes li { grid-template-columns: minmax(0, 1fr); padding-left: 28px; }
+  .shot img { border-radius: 0; }
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="name">
+      <img src="icon.png" width="64" height="64" alt="">
+      <div>
+        <h1>Ultramix</h1>
+        <p>DJ mix editor for macOS, by T'Zorr</p>
+      </div>
+    </div>
+    <div class="lead">
+      <p class="claim">Finish the mix before the party starts.</p>
+      <div>
+        <p class="soft">Put your songs on a timeline that counts in bars, work on each transition until it sounds right, and export the finished set as one WAV or MP3 file.</p>
+        <div class="get">
+          <a class="button main" href="https://github.com/TZorr/Ultramix/releases/latest">Download for Mac</a>
+          <a class="button" href="https://github.com/TZorr/Ultramix">View source on GitHub</a>
+        </div>
+        <p class="soft needs">Free and open source. Needs macOS 26.5 and Apple Silicon.</p>
+      </div>
+    </div>
+  </div>
+  <div class="shot">
+    <picture>
+      <source media="(max-width: 800px)" srcset="ultramix-timeline.jpg" width="1170" height="562">
+      <img src="ultramix-window.jpg" width="1912" height="1012" alt="The Ultramix window: song library on the left, settings of a beatmix beside it, and a timeline where a blue song hands over to an orange one, with the blue song split into drums, bass, vocals and other.">
+    </picture>
+  </div>
+</header>
+
+<main>
+  <section class="wrap handover">
+    <div>
+      <h2>Every transition is yours to shape</h2>
+      <p class="soft">Drop a song in and Ultramix lines it up with the one that is playing, over 4 to 64 beats. Keep that beatmix, pick one of nine styles, or decide yourself what volume, filters and pan do on each side.</p>
+      <p class="soft">A transition is a bar above the timeline. Drag it longer or move it, and it is written again to fit.</p>
+    </div>
+    <figure class="curve">
+      <svg viewBox="0 0 640 260" role="img" aria-label="Volume of two songs during a transition: the outgoing song fades out while the incoming song fades in.">
+        <path d="M0 24 H200 C330 24 390 120 440 236 H0 Z" fill="#4a86d8"/>
+        <path d="M200 236 C250 120 310 24 440 24 H640 V236 Z" fill="#d08210" fill-opacity=".86"/>
+        <path d="M200 8 V252 M440 8 V252" stroke="#fb6483" stroke-width="1.5" stroke-dasharray="5 5" fill="none"/>
+        <text x="20" y="56" fill="#0b1626">Outgoing song</text>
+        <text x="620" y="56" fill="#1f1200" text-anchor="end">Incoming song</text>
+      </svg>
+    </figure>
+  </section>
+
+  <section class="wrap">
+    <h2>What else is on board</h2>
+    <ul class="lanes">
+      <li style="--lane: var(--blue)">
+        <h3>Beats that line up</h3>
+        <p>Each imported song is analysed for tempo, beatgrid and its first downbeat. If the analysis is wrong, tap along or correct the grid by hand, and your correction stays.</p>
+      </li>
+      <li style="--lane: var(--orange)">
+        <h3>Stems</h3>
+        <p>Separate a song into drums, bass, vocals and everything else, right on your Mac. Fade only the vocals, or filter only the drums.</p>
+      </li>
+      <li style="--lane: var(--teal)">
+        <h3>Key and tempo</h3>
+        <p>Move a song up or down by as much as six semitones without changing its length. The tempo can glide from song to song, or stay locked for the whole set.</p>
+      </li>
+      <li style="--lane: var(--yellow)">
+        <h3>Your music library</h3>
+        <p>Import files and folders, or browse the songs and playlists of the Music app. Copy-protected Apple Music subscription songs can't be used.</p>
+      </li>
+      <li style="--lane: var(--lilac)">
+        <h3>Live</h3>
+        <p>A second tab plays an open-ended set with the same beatmixes. Let Auto add the next song from your list whenever nothing is waiting.</p>
+      </li>
+    </ul>
+  </section>
+
+  <section class="wrap pair">
+    <div>
+      <h2>It can't go online</h2>
+      <p class="soft">Ultramix has no account, no ads and no tracking. It runs in the macOS sandbox without permission to use the network, so your music and your mixes stay on your Mac.</p>
+      <p class="soft">Your song files are left alone. The one exception is the BPM tag, and only when you ask for it to be written.</p>
+    </div>
+    <div>
+      <h2>Install</h2>
+      <ol class="steps soft">
+        <li>Download the disk image from the <a href="https://github.com/TZorr/Ultramix/releases/latest">latest release</a>.</li>
+        <li>Open it and drag Ultramix into Applications.</li>
+        <li>macOS may call the app damaged the first time, because it is signed without a paid developer account. Right-click it and choose Open, or run <code>xattr -d com.apple.quarantine /Applications/Ultramix.app</code> in Terminal.</li>
+      </ol>
+    </div>
+  </section>
+</main>
+
+<div class="origin">
+  <div class="wrap">
+    <h2>The original Ultramix</h2>
+    <p>Ultramix is developed and maintained by <a href="https://github.com/TZorr">T'Zorr</a>. The official source is <a href="https://github.com/TZorr/Ultramix">github.com/TZorr/Ultramix</a>, and that is where new versions come out.</p>
+    <p class="soft">Other copies on GitHub are forks. They are welcome under the MIT licence, but they may be older than the original.</p>
+    <ul class="links">
+      <li><a href="https://github.com/TZorr/Ultramix#readme">Full feature list</a></li>
+      <li><a href="https://github.com/TZorr/Ultramix/releases">All releases</a></li>
+      <li><a href="https://github.com/TZorr/Ultramix/issues">Report a problem</a></li>
+      <li><a href="https://www.youtube.com/@T_Zorr">Videos on YouTube</a></li>
+      <li><a href="https://github.com/TZorr?tab=repositories">More apps by T'Zorr</a></li>
+    </ul>
+  </div>
+</div>
+
+<footer>
+  <div class="wrap">© 2026 T'Zorr. MIT licence.</div>
+</footer>
+
+</body>
+</html>
