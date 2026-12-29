@@ -97,7 +97,7 @@ struct TimelineBar: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            .help("What a dragged clip snaps to: Off does not move clips, Free any beat, Half every half bar, Full bar lines. ⌥← ⌥→ still move a beat.")
+            .help("What a dragged clip snaps to: Off does not move clips, Free any beat, Half every half bar, Full bar lines. ⌘ while dragging: any beat. ⌥← ⌥→ move a beat, with ⇧ a bar, with ⌃ eight bars.")
             if tool != .clips {
                 Picker("Draw", selection: $drawStyle) {
                     ForEach(DrawStyle.allCases) { Text($0.title).tag($0) }

@@ -77,6 +77,86 @@ enum LaneStyle {
     }
 }
 
+/// A transition bar as the strip shows it: the bar, or - too narrow for its
+/// picture, name and ⌄ - a line where the bar would be and a tag with them
+/// under it. Drawing, clicks and the pointer all go by this.
+struct MarkBox {
+    static let lineHeight: CGFloat = 6
+
+    let mark: PlacedMark
+    /// Exactly as wide as the transition is long.
+    let bar: CGRect
+    let tag: CGRect?
+    /// What is on the tag.
+    let content: TransitionTags.Content
+    let viewWidth: CGFloat
+
+    private static var widths: [String: CGFloat] = [:]
+
+    /// How wide the name is as the bar writes it; the tag writes it a little
+    /// smaller, into the same room. Measured once per name.
+    static func titleWidth(_ mark: PlacedMark) -> CGFloat {
+        let lock: CGFloat = mark.locked ? 17 : 0
+        if let known = widths[mark.title] { return known + lock }
+        let font = NSFont.systemFont(ofSize: 12, weight: .semibold)
+        let width = (mark.title as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+        widths[mark.title] = width
+        return width + lock
+    }
+
+    private func inView(_ rect: CGRect) -> CGRect {
+        let left = min(max(rect.minX, 0), viewWidth)
+        let right = max(min(rect.maxX, viewWidth), left)
+        return CGRect(x: left, y: rect.minY, width: right - left, height: rect.height)
+    }
+
+    /// The part of the bar that is in view.
+    var visibleBar: CGRect { inView(bar) }
+
+    /// The part in view of what carries the picture and the name.
+    var visible: CGRect { inView(tag ?? bar) }
+
+    /// The ⌄ button at the right of the bar, clear of the end that is
+    /// dragged, or of the tag. On a bar it stays in view while the bar runs
+    /// out of it. Nil where there is no room, which leaves the right-click.
+    var menuButton: CGRect? {
+        if let tag {
+            guard content >= .pictureAndButton else { return nil }
+            let width = CGFloat(TransitionTags.tagButton)
+            return CGRect(x: tag.maxX - CGFloat(TransitionTags.tagMargin) - width, y: tag.midY - 7.5, width: width, height: 15)
+        }
+        let margin = CGFloat(TransitionTags.barMargin)
+        let shown = visibleBar
+        let width = min(CGFloat(TransitionTags.barButton), shown.width - 2 * margin)
+        guard width >= CGFloat(TransitionTags.narrowestButton) else { return nil }
+        return CGRect(x: shown.maxX - margin - width, y: shown.midY - 9, width: width, height: 18)
+    }
+
+    /// How far outside the bar its ends can be taken hold of: a narrow one,
+    /// or one that is only a line, keeps its inside for moving the whole.
+    private var reach: CGFloat { tag != nil || bar.width < 40 ? 8 : 3 }
+
+    func contains(_ p: CGPoint) -> Bool {
+        tag?.contains(p) == true || bar.contains(p)
+    }
+
+    /// Whether a press there means this bar, a near miss included.
+    func isNear(_ p: CGPoint) -> Bool {
+        if tag?.contains(p) == true { return true }
+        // Beside the tag the ends reach down to the bottom of the strip.
+        let bottom = tag?.maxY ?? bar.maxY
+        return p.x >= bar.minX - reach && p.x <= bar.maxX + reach && p.y >= bar.minY - 3 && p.y <= bottom + 3
+    }
+
+    /// The end a press there takes hold of; nil for the whole bar.
+    func edge(at p: CGPoint) -> ClipEdge? {
+        guard tag?.contains(p) != true else { return nil }
+        let inside = min(6, bar.width / 4)
+        if p.x < bar.minX + inside { return .start }
+        return p.x > bar.maxX - inside ? .end : nil
+    }
+}
+
 struct TimelineLayout: Equatable {
     static let rulerHeight: CGFloat = 26
     /// The strip of transition bars, between the ruler and the tempo lane.
@@ -138,30 +218,29 @@ struct TimelineLayout: Equatable {
         CGRect(x: 0, y: Self.rulerHeight + Self.transitionHeight, width: size.width, height: tempoHeight)
     }
 
-    /// A transition bar's box in the strip.
-    func rect(for mark: PlacedMark) -> CGRect {
-        let strip = transitionRect.insetBy(dx: 0, dy: Self.transitionInset)
-        return CGRect(x: x(mark.start), y: strip.minY, width: CGFloat((mark.end - mark.start) * pixelsPerBeat),
-                      height: strip.height)
-    }
-
-    /// The part of a transition bar that is in view.
-    func visibleRect(for mark: PlacedMark) -> CGRect {
-        let bar = rect(for: mark)
-        let left = min(max(bar.minX, 0), size.width)
-        let right = max(min(bar.maxX, size.width), left)
-        return CGRect(x: left, y: bar.minY, width: right - left, height: bar.height)
-    }
-
-    /// The ⌄ button at the right of a transition bar, clear of the end that
-    /// is dragged. It stays in view while the bar runs out of it. Nil on a
-    /// bar too narrow for it, which leaves the right-click.
-    func menuButton(for mark: PlacedMark) -> CGRect? {
-        let bar = visibleRect(for: mark)
-        let margin: CGFloat = 7
-        let width = min(22, bar.width - 2 * margin)
-        guard width >= 14 else { return nil }
-        return CGRect(x: bar.maxX - margin - width, y: bar.midY - 9, width: width, height: 18)
+    /// Where the transition bars are in the strip, and the tags of those too
+    /// narrow for what is on them (TransitionTags). All of them at once,
+    /// those out of view too: how much room a tag has depends on the others.
+    func boxes(for marks: [PlacedMark]) -> [MarkBox] {
+        let tags = TransitionTags.tags(marks.map {
+            TransitionTags.Bar(start: $0.start * pixelsPerBeat, end: $0.end * pixelsPerBeat,
+                               title: Double(MarkBox.titleWidth($0)))
+        })
+        return zip(marks, tags).map { mark, tag in
+            let strip = transitionRect.insetBy(dx: 0, dy: Self.transitionInset)
+            let full = CGRect(x: x(mark.start), y: strip.minY,
+                              width: CGFloat((mark.end - mark.start) * pixelsPerBeat), height: strip.height)
+            guard let tag, let width = TransitionTags.width(tag, title: Double(MarkBox.titleWidth(mark))) else {
+                return MarkBox(mark: mark, bar: full, tag: nil, content: .nothing, viewWidth: size.width)
+            }
+            // The line keeps the bar's time; the tag hangs right under it.
+            let line = CGRect(x: full.minX, y: strip.minY - 1, width: full.width, height: MarkBox.lineHeight)
+            let top = line.maxY + 1
+            return MarkBox(mark: mark, bar: line,
+                           tag: CGRect(x: full.midX - CGFloat(width) / 2, y: top, width: CGFloat(width),
+                                       height: strip.maxY + 1 - top),
+                           content: tag, viewWidth: size.width)
+        }
     }
 
     func laneRect(_ lane: Int) -> CGRect {

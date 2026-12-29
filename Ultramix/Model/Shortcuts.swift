@@ -63,7 +63,8 @@ nonisolated struct KeyCombo: Codable, Equatable, Hashable, Sendable {
 /// What a key can trigger.
 nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case play, goToStart, recordKnobs, mixTab, liveTab
-    case split, duplicate, loop, mute, delete, nudgeLeft, nudgeRight, editBeatgrid, separateStems, deleteStems
+    case split, duplicate, loop, mute, delete, nudgeLeft, nudgeRight, nudgeBarLeft, nudgeBarRight
+    case nudgePhraseLeft, nudgePhraseRight, editBeatgrid, separateStems, deleteStems
     case deleteVolume, deletePan, deleteLowPass, deleteHighPass, deleteAutomation, applyTransition, deleteTransition
     case toolClips, toolVolume, toolPan, toolLowPass, toolHighPass, nextTool, previousTool
     case zoomIn, zoomOut, scrollLeft, scrollRight, pageLeft, pageRight
@@ -84,8 +85,12 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .loop: "Loop on / off"
         case .mute: "Mute the clip, or the stem picked on it"
         case .delete: "Delete clips, or the selected points or transition"
-        case .nudgeLeft: "Move the selected clips a beat to the left"
-        case .nudgeRight: "Move the selected clips a beat to the right"
+        case .nudgeLeft: "Move the selected clips or transition a beat to the left"
+        case .nudgeRight: "Move the selected clips or transition a beat to the right"
+        case .nudgeBarLeft: "Move the selected clips or transition a bar to the left"
+        case .nudgeBarRight: "Move the selected clips or transition a bar to the right"
+        case .nudgePhraseLeft: "Move the selected clips or transition 8 bars to the left"
+        case .nudgePhraseRight: "Move the selected clips or transition 8 bars to the right"
         case .editBeatgrid: "Edit beatgrid"
         case .separateStems: "Separate stems"
         case .deleteStems: "Delete stems"
@@ -138,6 +143,10 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .delete: [KeyCombo("delete"), KeyCombo("delete", command: true)]
         case .nudgeLeft: [KeyCombo("left", option: true)]
         case .nudgeRight: [KeyCombo("right", option: true)]
+        case .nudgeBarLeft: [KeyCombo("left", shift: true, option: true)]
+        case .nudgeBarRight: [KeyCombo("right", shift: true, option: true)]
+        case .nudgePhraseLeft: [KeyCombo("left", option: true, control: true)]
+        case .nudgePhraseRight: [KeyCombo("right", option: true, control: true)]
         case .editBeatgrid: [KeyCombo("e"), KeyCombo("e", command: true)]
         case .deleteAutomation: [KeyCombo("delete", option: true)]
         case .applyTransition: [KeyCombo("x", command: true, shift: true)]
@@ -177,17 +186,33 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     /// are triggered by the timeline.
     var isMenuItem: Bool {
         switch self {
-        case .nudgeLeft, .nudgeRight, .separateStems, .deleteStems, .toolClips, .toolVolume, .toolPan, .toolLowPass,
-             .toolHighPass, .nextTool, .previousTool, .zoomIn, .zoomOut, .scrollLeft, .scrollRight, .pageLeft, .pageRight: false
+        case .nudgeLeft, .nudgeRight, .nudgeBarLeft, .nudgeBarRight, .nudgePhraseLeft, .nudgePhraseRight,
+             .separateStems, .deleteStems, .toolClips, .toolVolume, .toolPan, .toolLowPass, .toolHighPass,
+             .nextTool, .previousTool, .zoomIn, .zoomOut, .scrollLeft, .scrollRight, .pageLeft, .pageRight: false
         default: true
         }
     }
 
     /// Goes on while the key is held. A held M must not mute and unmute.
     var repeats: Bool {
-        switch self {
-        case .nudgeLeft, .nudgeRight, .zoomIn, .zoomOut, .scrollLeft, .scrollRight, .pageLeft, .pageRight: true
+        if nudgeBeats != nil { return true }
+        return switch self {
+        case .zoomIn, .zoomOut, .scrollLeft, .scrollRight, .pageLeft, .pageRight: true
         default: false
+        }
+    }
+
+    /// How far a key moves what is selected, in beats, to the left below
+    /// zero; nil for every other action.
+    var nudgeBeats: Int? {
+        switch self {
+        case .nudgeLeft: -1
+        case .nudgeRight: 1
+        case .nudgeBarLeft: -Clip.beatsPerBar
+        case .nudgeBarRight: Clip.beatsPerBar
+        case .nudgePhraseLeft: -8 * Clip.beatsPerBar
+        case .nudgePhraseRight: 8 * Clip.beatsPerBar
+        default: nil
         }
     }
 
@@ -202,8 +227,8 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
 
     static let groups: [(title: String, actions: [ShortcutAction])] = [
         ("Transport", [.play, .goToStart, .recordKnobs, .mixTab, .liveTab]),
-        ("Clips and Stems", [.split, .duplicate, .loop, .mute, .delete, .nudgeLeft, .nudgeRight, .editBeatgrid,
-                             .separateStems, .deleteStems]),
+        ("Clips and Stems", [.split, .duplicate, .loop, .mute, .delete, .nudgeLeft, .nudgeRight, .nudgeBarLeft,
+                             .nudgeBarRight, .nudgePhraseLeft, .nudgePhraseRight, .editBeatgrid, .separateStems, .deleteStems]),
         ("Automation and Transitions", [.deleteVolume, .deletePan, .deleteLowPass, .deleteHighPass, .deleteAutomation,
                                         .applyTransition, .deleteTransition]),
         ("Tools", [.toolClips, .toolVolume, .toolPan, .toolLowPass, .toolHighPass, .nextTool, .previousTool]),
@@ -229,7 +254,10 @@ nonisolated struct ShortcutMap: Codable, Equatable, Sendable {
     func menuKey(_ action: ShortcutAction) -> KeyCombo? { keys(action).first(where: \.command) }
 
     func action(for combo: KeyCombo) -> ShortcutAction? {
-        ShortcutAction.allCases.first { keys($0).contains(combo) }
+        // A key given by hand comes first: it may since have become the
+        // standard one of an action added later.
+        let owners = ShortcutAction.allCases.filter { keys($0).contains(combo) }
+        return owners.first(where: isChanged) ?? owners.first
     }
 
     func isChanged(_ action: ShortcutAction) -> Bool { changed[action.rawValue] != nil }

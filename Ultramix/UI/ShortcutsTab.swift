@@ -28,7 +28,8 @@ struct ShortcutsTab: View {
     private static let fixed: [(String, String)] = [
         ("Settings", "⌘,"), ("Help", "⌘?"), ("Add a clip to the selection", "⇧-click"),
         ("Place a point without snapping", "⌘-click"), ("Delete one point or movement", "⌥-click"),
-        ("Zoom around the pointer", "Mouse wheel"),
+        ("Zoom around the pointer", "Mouse wheel"), ("Zoom in on a transition, and back", "Double-click"),
+        ("Drag a clip to any beat", "⌘-drag"),
     ]
 
     private func found(_ title: String, keys: String, group: String) -> Bool {

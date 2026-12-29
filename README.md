@@ -127,7 +127,8 @@ unless you ask it to.
   while it is empty. Each lane has its own colour - click its
   colour edge to choose another from seven palettes. Clips are pinned by their first
   downbeat and snap to bar lines, so bars stay aligned whatever the intros
-  hold. Trim, split, duplicate, loop and mute clips; everything is undoable.
+  hold. **⌥← / ⌥→** move the selected clips a beat, with **⇧** a bar, with
+  **⌃** eight bars, and **⌘** while dragging lands on any beat. Trim, split, duplicate, loop and mute clips; everything is undoable.
   The mouse wheel zooms around the pointer (⇧ scrolls sideways), as do a
   pinch and **+** / **−**.
 - **One tempo map** — each clip sets the tempo the mix reaches at its tempo
@@ -166,7 +167,8 @@ unless you ask it to.
   under the ruler, like a cycle range in a DAW. Drag its ends or the whole bar
   and the transition is written again there; the ⌄ on the bar, or a
   right-click, opens a panel with every style, which stays open to try one
-  after the other;
+  after the other. Zoomed out, a short transition keeps its picture, name and
+  ⌄ on a tag under its bar, and a double-click zooms in on it and back;
   delete it and every point inside its range goes, on every lane. A picked
   bar shows in the inspector: which two records it hands over between, its
   style, its start and end to the beat, and Delete.

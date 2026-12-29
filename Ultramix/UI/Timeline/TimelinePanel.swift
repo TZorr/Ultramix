@@ -9,7 +9,7 @@
 //
 //  Every pointer interaction is one DragGesture that decides, when it starts,
 //  what it has hold of: the ruler (scrub), a transition bar (its ⌄ button, an
-//  end, or the whole; in empty strip a new one), a tempo point (up and down for the
+//  end, or the whole; a double-click zooms to it; in empty strip a new one), a tempo point (up and down for the
 //  tempo, ⌥ for its position), a clip edge (trim, or extend a loop), a clip
 //  body (move, with everything else selected, across lanes too), an automation
 //  node, or empty lane. The decision is made once, from where the pointer went
@@ -74,6 +74,9 @@ struct TimelinePanel: View {
     /// in its menu means.
     @State private var hoveredClipMark: PlacedMark?
     @State private var zoomBase: Double?
+    /// The transition a double-click zoomed in on, the zoom that gave, and
+    /// the zoom and place to go back to with the next.
+    @State private var zoomedFrom: (mark: MarkRef, near: Double, pixelsPerBeat: Double, scrollX: CGFloat)?
     /// The wheel's state - a reference, so that tracking the pointer does not
     /// redraw the timeline on every move.
     @State private var wheel = WheelState()
@@ -336,8 +339,8 @@ struct TimelinePanel: View {
         case .applyTransition:
             guard session.document.clips.count > 1 else { return .ignored }
             session.autoCrossfade()
-        case .nudgeLeft: return nudge(-1)
-        case .nudgeRight: return nudge(1)
+        case .nudgeLeft, .nudgeRight, .nudgeBarLeft, .nudgeBarRight, .nudgePhraseLeft, .nudgePhraseRight:
+            return nudge(action.nudgeBeats ?? 0)
         case .editBeatgrid: session.toggleBeatgrid()
         case .separateStems:
             let tracks = session.selectedTracks.filter {
@@ -412,12 +415,14 @@ struct TimelinePanel: View {
         return .handled
     }
 
-    /// ⌥← / ⌥→ move the selected clips a beat, in the clip tool. With
-    /// nothing to move they do nothing - not even scroll, so ⌥ always means
-    /// an edit.
-    private func nudge(_ direction: Int) -> KeyPress.Result {
-        if tool == .clips, !session.selection.isEmpty {
-            session.nudgeSelection(byBeats: direction)
+    /// ⌥← / ⌥→ move the selected clips a beat in the clip tool, with ⇧ a
+    /// bar, with ⌃ eight; a picked transition bar in any tool. With nothing
+    /// to move they do nothing - not even scroll, so ⌥ always means an edit.
+    private func nudge(_ beats: Int) -> KeyPress.Result {
+        if session.selectedMark != nil {
+            session.nudgeSelectedMark(byBeats: beats)
+        } else if tool == .clips, !session.selection.isEmpty {
+            session.nudgeSelection(byBeats: beats)
         }
         return .handled
     }
@@ -436,6 +441,43 @@ struct TimelinePanel: View {
     }
 
     // MARK: - Zoom
+
+    /// A double-click on a transition bar: zoomed so the transition fills
+    /// half the view, in its middle - and with the next one back to the zoom
+    /// before, where the timeline was if the bar is in sight there.
+    private func zoom(to mark: PlacedMark) {
+        let width = Double(viewportWidth)
+        let middle = (mark.start + mark.end) / 2
+        let near = TransitionZoom.pixelsPerBeat(beats: mark.end - mark.start, viewport: width, range: TimelineZoom.range)
+        if let back = zoomedFrom, back.mark == mark.ref, pixelsPerBeat == back.near {
+            zoomedFrom = nil
+            let left = Double(back.scrollX - TimelineLayout.leadingPad) / back.pixelsPerBeat
+            let seen = left...(left + width / back.pixelsPerBeat)
+            zoom(to: back.pixelsPerBeat, keeping: seen.contains(middle) ? left : middle,
+                 at: seen.contains(middle) ? 0 : viewportWidth / 2)
+            return
+        }
+        // From one transition straight to another: still back to where it
+        // all began.
+        if let back = zoomedFrom, pixelsPerBeat == back.near {
+            zoomedFrom = (mark.ref, near, back.pixelsPerBeat, back.scrollX)
+        } else {
+            zoomedFrom = (mark.ref, near, pixelsPerBeat, scrollX)
+        }
+        zoom(to: near, keeping: middle, at: viewportWidth / 2)
+    }
+
+    /// Zooms with `beat` at `x` in the view. The scrolling waits for the new
+    /// zoom, as it does for the wheel's.
+    private func zoom(to zoomed: Double, keeping beat: Double, at x: CGFloat) {
+        guard zoomed != pixelsPerBeat else {
+            scrollPosition.scrollTo(x: CGFloat(WheelZoom.scrollX(
+                keeping: beat, at: Double(x), pixelsPerBeat: zoomed, leadingPad: Double(TimelineLayout.leadingPad))))
+            return
+        }
+        wheel.pending = (beat, x)
+        pixelsPerBeat = zoomed
+    }
 
     private var magnifyGesture: some Gesture {
         MagnifyGesture()
@@ -823,7 +865,7 @@ struct TimelinePanel: View {
         let lane = layout.lane(atY: p.y) ?? clip.lane
         let grids = session.grids
         let ids = session.selection.contains(id) ? session.selection : [id]
-        guard let step = session.moveMode.step else { return }
+        guard let step = session.moveMode.step(free: NSEvent.modifierFlags.contains(.command)) else { return }
         session.perform(undoable: false, quiet: true) { document in
             try document.moveClips(ids, dragging: id, anchorBeat: layout.beat(p.x) - grab,
                                    lane: lane, step: step, grids: grids)
@@ -872,30 +914,36 @@ struct TimelinePanel: View {
     /// end or the whole, or opens its panel; in empty strip it starts drawing
     /// a new one.
     private func beginMark(at p: CGPoint, _ layout: TimelineLayout, _ snapshot: TimelineSnapshot) -> DragState {
-        guard let mark = markHit(at: p, layout, snapshot) else {
+        guard let box = markHit(at: p, layout, snapshot) else {
             session.selectedMark = nil
             return .newMark(start: snapMark(layout.beat(p.x), layout))
         }
+        let mark = box.mark
         session.selection = []
         session.selectedMark = mark.ref
-        if layout.menuButton(for: mark)?.contains(p) == true {
+        if box.menuButton?.contains(p) == true {
             let justClosed = menuClosed.map { $0.ref == mark.ref && Date().timeIntervalSince($0.time) < 0.3 } ?? false
             return .markMenu(ref: mark.ref, opens: menuMark != mark.ref && !justClosed)
         }
+        // As in the lanes: the click count is that of AppKit's current event.
+        if (NSApp.currentEvent?.clickCount ?? 1) >= 2 {
+            zoom(to: mark)
+            return .nothing
+        }
         guard !mark.locked else { return .nothing }
-        let rect = layout.rect(for: mark)
-        let edge = min(6, rect.width / 4)
-        if p.x - rect.minX < edge { return .markEdge(ref: mark.ref, edge: .start, fixed: mark.end, started: false) }
-        if rect.maxX - p.x < edge { return .markEdge(ref: mark.ref, edge: .end, fixed: mark.start, started: false) }
+        if let edge = box.edge(at: p) {
+            return .markEdge(ref: mark.ref, edge: edge, fixed: edge == .start ? mark.end : mark.start, started: false)
+        }
         return .markMove(ref: mark.ref, grab: layout.beat(p.x) - mark.start, length: mark.end - mark.start,
                          started: false)
     }
 
-    /// The bar under the pointer; of two over each other, the shorter.
-    private func markHit(at p: CGPoint, _ layout: TimelineLayout, _ snapshot: TimelineSnapshot) -> PlacedMark? {
-        snapshot.marks
-            .filter { layout.rect(for: $0).insetBy(dx: -3, dy: -3).contains(p) }
-            .min { $0.end - $0.start < $1.end - $1.start }
+    /// The bar under the pointer, or whose tag is; of two over each other,
+    /// the shorter. One the pointer only just misses comes last.
+    private func markHit(at p: CGPoint, _ layout: TimelineLayout, _ snapshot: TimelineSnapshot) -> MarkBox? {
+        let near = layout.boxes(for: snapshot.marks).filter { $0.isNear(p) }
+        let hit = near.filter { $0.contains(p) }
+        return (hit.isEmpty ? near : hit).min { $0.bar.width < $1.bar.width }
     }
 
     /// What the panels of the bars hang on, where the ⌄ buttons are drawn:
@@ -903,17 +951,18 @@ struct TimelinePanel: View {
     /// The clicks are the canvas's own (beginMark).
     private func markMenus(_ layout: TimelineLayout, _ snapshot: TimelineSnapshot) -> some View {
         ZStack(alignment: .topLeading) {
-            ForEach(snapshot.marks.filter { $0.ref == menuMark || layout.visibleRect(for: $0).width > 0 }, id: \.ref) { mark in
-                let ref = mark.ref
-                let button = layout.menuButton(for: mark)
-                let box = button ?? layout.visibleRect(for: mark)
+            ForEach(layout.boxes(for: snapshot.marks).filter { $0.mark.ref == menuMark || $0.visible.width > 0 },
+                    id: \.mark.ref) { shown in
+                let ref = shown.mark.ref
+                let button = shown.menuButton
+                let box = button ?? shown.visible
                 let lit = button != nil && (menuMark == ref || hoveredMenu == ref)
                 RoundedRectangle(cornerRadius: 5)
                     .fill(Color.primary.opacity(lit ? 0.22 : 0))
                     .frame(width: max(box.width, 1), height: box.height)
                     .allowsHitTesting(false)
                     .accessibilityElement()
-                    .accessibilityLabel("Transition \(mark.title)")
+                    .accessibilityLabel("Transition \(shown.mark.title)")
                     .accessibilityAddTraits(.isButton)
                     .accessibilityAction { openMenu(ref) }
                     .popover(isPresented: menuShown(ref), arrowEdge: .bottom) {
@@ -1140,14 +1189,12 @@ struct TimelinePanel: View {
         let clipMark = overClip.flatMap { session.document.mark(ofClip: $0, near: layout.beat(p.x), grids: session.grids) }
         if hoveredClipMark != clipMark { hoveredClipMark = clipMark }
         let overMark = layout.transitionRect.contains(p) ? markHit(at: p, layout, snapshot) : nil
-        if hoveredMark != overMark?.ref { hoveredMark = overMark?.ref }
-        let overMenu = overMark.flatMap { layout.menuButton(for: $0)?.contains(p) == true ? $0.ref : nil }
+        if hoveredMark != overMark?.mark.ref { hoveredMark = overMark?.mark.ref }
+        let overMenu = overMark.flatMap { $0.menuButton?.contains(p) == true ? $0.mark.ref : nil }
         if hoveredMenu != overMenu { hoveredMenu = overMenu }
         if layout.transitionRect.contains(p) {
-            if let mark = overMark, !mark.locked, overMenu == nil {
-                let rect = layout.rect(for: mark)
-                let edge = min(6, rect.width / 4)
-                if p.x - rect.minX < edge || rect.maxX - p.x < edge {
+            if let box = overMark, !box.mark.locked, overMenu == nil {
+                if box.edge(at: p) != nil {
                     NSCursor.resizeLeftRight.set()
                 } else {
                     NSCursor.openHand.set()

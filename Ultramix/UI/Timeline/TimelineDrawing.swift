@@ -341,55 +341,84 @@ enum TimelineDrawing {
 
     /// The strip under the ruler: a bar per transition, with a picture of its
     /// fade and its style's name where there is room, the ⌄ button that opens
-    /// its panel, the picked one stronger, grips at both ends.
+    /// its panel, the picked one stronger, grips at both ends. A narrow one is
+    /// a line with a tag under it (MarkBox).
     private static func transitionStrip(_ context: inout GraphicsContext, _ size: CGSize,
                                         _ snapshot: TimelineSnapshot, _ layout: TimelineLayout) {
         let accent = snapshot.accent
-        for mark in snapshot.marks {
-            let rect = layout.rect(for: mark)
-            guard rect.maxX >= 0, rect.minX <= size.width else { continue }
+        for box in layout.boxes(for: snapshot.marks) {
+            let mark = box.mark
+            let rect = box.bar
+            let reach = box.tag.map { $0.union(rect) } ?? rect
+            guard reach.maxX >= 0, reach.minX <= size.width else { continue }
             let picked = mark.ref == snapshot.selectedMark
-            let shape = Path(roundedRect: rect, cornerRadius: 5)
             // Neutral until picked: the accent marks what is selected, and a
             // strip of accent bars said nothing about any of them.
             let tone = picked ? accent : Color.primary
-            context.fill(shape, with: .color(tone.opacity(mark.locked ? 0.10 : picked ? 0.55 : 0.20)))
-            context.stroke(shape, with: .color(tone.opacity(mark.locked ? 0.25 : picked ? 1 : 0.45)),
-                           lineWidth: picked ? 1.5 : 1)
-            if !mark.locked && rect.width > 14 {
-                var grips = Path()
-                for x in [rect.minX + 3, rect.maxX - 3] {
-                    grips.move(to: CGPoint(x: x, y: rect.minY + 7))
-                    grips.addLine(to: CGPoint(x: x, y: rect.maxY - 7))
+            if let tag = box.tag {
+                // The transition's time, to the point, and under it the tag.
+                let line = Path(roundedRect: rect, cornerRadius: min(2, rect.width / 2))
+                context.fill(line, with: .color(tone.opacity(mark.locked ? 0.35 : picked ? 1 : 0.7)))
+                let shape = Path(roundedRect: tag, cornerRadius: 5)
+                context.fill(shape, with: .color(tone.opacity(mark.locked ? 0.10 : picked ? 0.55 : 0.20)))
+                context.stroke(shape, with: .color(tone.opacity(mark.locked ? 0.25 : picked ? 1 : 0.45)),
+                               lineWidth: picked ? 1.5 : 1)
+            } else {
+                let shape = Path(roundedRect: rect, cornerRadius: 5)
+                context.fill(shape, with: .color(tone.opacity(mark.locked ? 0.10 : picked ? 0.55 : 0.20)))
+                context.stroke(shape, with: .color(tone.opacity(mark.locked ? 0.25 : picked ? 1 : 0.45)),
+                               lineWidth: picked ? 1.5 : 1)
+                if !mark.locked && rect.width > 14 {
+                    var grips = Path()
+                    for x in [rect.minX + 3, rect.maxX - 3] {
+                        grips.move(to: CGPoint(x: x, y: rect.minY + 7))
+                        grips.addLine(to: CGPoint(x: x, y: rect.maxY - 7))
+                    }
+                    context.stroke(grips, with: .color(Color.primary.opacity(0.5)), lineWidth: 1)
                 }
-                context.stroke(grips, with: .color(Color.primary.opacity(0.5)), lineWidth: 1)
             }
+            let body = box.tag ?? rect
             let title = context.resolve((mark.locked ? Text("\(Image(systemName: "lock.fill")) \(mark.title)") : Text(mark.title))
-                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.primary.opacity(mark.locked ? 0.6 : 0.95)))
-            let titleWidth = title.measure(in: CGSize(width: 400, height: rect.height)).width
-            let visible = layout.visibleRect(for: mark)
-            let button = layout.menuButton(for: mark)
-            var left = visible.minX + 9
-            let room = (button?.minX ?? visible.maxX) - 7 - left
-            // Picture and name; the name alone; or, for a short bar with a
-            // long name, the picture alone.
-            let picture = CGSize(width: 34, height: rect.height - 10)
-            if room >= picture.width + 7 + titleWidth || (room < titleWidth && room >= picture.width) {
+                .font(.system(size: box.tag == nil ? 12 : 11, weight: .semibold))
+                .foregroundStyle(Color.primary.opacity(mark.locked ? 0.6 : 0.95)))
+            let titleWidth = title.measure(in: CGSize(width: 400, height: body.height)).width
+            let button = box.menuButton
+            let picture: CGSize, gap: CGFloat
+            var left: CGFloat
+            let withPicture: Bool, withTitle: Bool
+            if let tag = box.tag {
+                // What is on a tag is settled, and the tag made to measure.
+                picture = CGSize(width: CGFloat(TransitionTags.tagPicture), height: tag.height - 7)
+                gap = CGFloat(TransitionTags.tagGap)
+                left = tag.minX + CGFloat(TransitionTags.tagMargin)
+                withPicture = true
+                withTitle = box.content == .all
+            } else {
+                // Picture and name; the name alone; or, for a short bar with
+                // a long name, the picture alone.
+                picture = CGSize(width: CGFloat(TransitionTags.barPicture), height: rect.height - 10)
+                gap = CGFloat(TransitionTags.gap)
+                left = box.visible.minX + CGFloat(TransitionTags.barMargin) + 2
+                let room = (button?.minX ?? box.visible.maxX) - gap - left
+                withPicture = room >= picture.width + gap + titleWidth || (room < titleWidth && room >= picture.width)
+                withTitle = room >= titleWidth
+            }
+            if withPicture {
                 let lanes = snapshot.markLanes[mark.ref]
-                fade(&context, CGRect(x: left, y: rect.midY - picture.height / 2, width: picture.width, height: picture.height),
+                fade(&context, CGRect(x: left, y: body.midY - picture.height / 2, width: picture.width, height: picture.height),
                      mark.choice?.moves ?? TransitionStyle.crossfade.moves,
                      outgoing: lanes.map { snapshot.laneColors[$0.outgoing] } ?? Color(white: 0.45),
                      incoming: lanes.map { snapshot.laneColors[$0.incoming] } ?? Color(white: 0.6),
                      opacity: mark.locked ? 0.5 : 1)
-                left += picture.width + 7
+                left += picture.width + gap
             }
-            if room >= titleWidth {
-                context.draw(title, at: CGPoint(x: left, y: rect.midY), anchor: .leading)
+            if withTitle {
+                context.draw(title, at: CGPoint(x: left, y: body.midY), anchor: .leading)
             }
             if let button {
-                context.fill(Path(roundedRect: button, cornerRadius: 5),
+                context.fill(Path(roundedRect: button, cornerRadius: box.tag == nil ? 5 : 4),
                              with: .color(Color.primary.opacity(mark.locked ? 0.08 : 0.18)))
-                context.draw(Text(Image(systemName: "chevron.down")).font(.system(size: 10, weight: .bold))
+                context.draw(Text(Image(systemName: "chevron.down")).font(.system(size: box.tag == nil ? 10 : 9, weight: .bold))
                     .foregroundStyle(Color.primary.opacity(mark.locked ? 0.5 : 0.95)),
                              at: CGPoint(x: button.midX, y: button.midY))
             }

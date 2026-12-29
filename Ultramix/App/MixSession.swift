@@ -654,6 +654,22 @@ final class MixSession {
         perform(quiet: true) { try $0.nudgeClips(ids, byBeats: beats, grids: grids) }
     }
 
+    /// The same for the picked transition bar: its style is written again
+    /// where it lands, as when it is dragged. Never to before the mix, and
+    /// not off the overlap it leads across.
+    func nudgeSelectedMark(byBeats beats: Int) {
+        let grids = grids
+        guard let ref = selectedMark, let mark = document.placedMarks(grids).first(where: { $0.ref == ref }) else { return }
+        let start = mark.start + Double(beats)
+        guard start >= 0 else { return }
+        let style = transitionStyle
+        var moved: MarkRef?
+        perform(quiet: true) {
+            moved = try $0.moveMark(ref, from: start, to: mark.end + Double(beats), currentStyle: style, grids: grids)
+        }
+        if let moved { selectedMark = moved }
+    }
+
     /// Deletes the automation selected on the timeline; one undo step.
     func deleteAutomation(_ selection: AutomationSelection) {
         perform { $0.deleteAutomation(selection) }

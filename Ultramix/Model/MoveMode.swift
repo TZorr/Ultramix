@@ -3,8 +3,8 @@
 //  Ultramix
 //
 //  What dragging a clip snaps to: nothing, every beat, every half bar or every
-//  bar. The arrow keys still move a beat at a time whatever is chosen; the
-//  mode is about the mouse.
+//  bar - and with ⌘ held, every beat whatever is chosen. The arrow keys have
+//  steps of their own (ShortcutAction.nudgeBeats); the mode is about the mouse.
 //
 
 import Foundation
@@ -32,6 +32,12 @@ nonisolated enum MoveMode: String, CaseIterable, Identifiable, Sendable {
         case .half: Clip.beatsPerBar / 2
         case .full: Clip.beatsPerBar
         }
+    }
+
+    /// The step while a clip is dragged: ⌘ lets go of the bars and lands on
+    /// any beat. Off stays off - it is there so that nothing moves.
+    func step(free: Bool) -> Int? {
+        free && self != .off ? 1 : step
     }
 
     var help: String {

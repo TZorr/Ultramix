@@ -265,6 +265,65 @@ section("move mode: what a drag snaps to") {
     check(doc.clips[0].anchorBeat == 2, "free: a drag past the start stops at it: \(doc.clips[0].anchorBeat)")
 }
 
+section("move mode: ⌘ lands on any beat, the keys have steps of their own") {
+    check(MoveMode.full.step(free: true) == 1 && MoveMode.half.step(free: true) == 1, "⌘: every beat")
+    check(MoveMode.full.step(free: false) == 4 && MoveMode.half.step(free: false) == 2, "without it the mode's step")
+    check(MoveMode.off.step(free: true) == nil, "Off stays off")
+    let steps: [(ShortcutAction, Int)] = [(.nudgeLeft, -1), (.nudgeRight, 1), (.nudgeBarLeft, -4), (.nudgeBarRight, 4),
+                                          (.nudgePhraseLeft, -32), (.nudgePhraseRight, 32)]
+    for (action, beats) in steps {
+        check(action.nudgeBeats == beats && action.repeats && !action.isMenuItem, "\(action): \(beats) beats, held goes on")
+    }
+    check(ShortcutAction.allCases.filter { $0.nudgeBeats != nil }.count == steps.count, "no other key moves a clip")
+    check(!ShortcutAction.mute.repeats && ShortcutAction.scrollLeft.repeats, "what repeats is as it was")
+
+    // Eight bars there and back, and refused as a whole where there is no room.
+    var doc = MixDocument(laneCount: 3)
+    let a = try! doc.addClip(trackID: trackA, grid: testGrid, lane: 0, startBeat: 16, grids: grids)
+    let before = doc
+    try! doc.nudgeClips([a], byBeats: 32, grids: grids)
+    check(doc.clips[0].anchorBeat == 52 && doc.clips[0].tempoAnchorBeat == 52, "eight bars on")
+    try! doc.nudgeClips([a], byBeats: -32, grids: grids)
+    check(doc == before, "and back")
+    check((try? doc.nudgeClips([a], byBeats: -32, grids: grids)) == nil && doc == before, "not to before the mix")
+}
+
+section("transition bars: a tag where the bar is too narrow") {
+    typealias Tags = TransitionTags
+    func bar(_ start: Double, _ width: Double, title: Double = 50) -> Tags.Bar { Tags.Bar(start: start, end: start + width, title: title) }
+    check(Tags.onBar(bar(0, 136)) == .all && Tags.onBar(bar(0, 135)) == .pictureAndButton, "a wide bar needs none")
+    check(Tags.onBar(bar(0, 28)) == .button && Tags.onBar(bar(0, 27)) == .nothing, "the ⌄ alone, and nothing")
+    check(Tags.tags([bar(0, 136)]) == [nil], "all of it on the bar: no tag")
+    check(Tags.tags([bar(100, 25)]) == [.all] && Tags.tags([bar(100, 1)]) == [.all], "alone, everything is on the tag")
+    check(Tags.tags([]) .isEmpty, "no bars, no tags")
+
+    // Two bars coming nearer: the tags lose the name, then the ⌄, then go.
+    var last = Tags.Content.all
+    for distance in stride(from: 300.0, through: 0, by: -1) {
+        let bars = [bar(1000, 10), bar(1000 + distance, 10)]
+        let tags = Tags.tags(bars)
+        check(tags[0] == tags[1], "equals are treated alike at \(distance)")
+        check((tags[0] ?? .nothing) <= last, "nearer never shows more, at \(distance)")
+        last = tags[0] ?? .nothing
+        if let a = tags[0], let b = tags[1] {
+            let half = (Tags.width(a, title: 50)! + Tags.width(b, title: 50)!) / 2
+            check(half <= distance, "the tags do not touch at \(distance)")
+        }
+    }
+    check(last == .nothing, "over each other they stay plain bars")
+
+    // Beside one with everything on it, which keeps its full height.
+    let beside = [bar(0, 200), bar(230, 10)]
+    let tags = Tags.tags(beside)
+    check(tags[0] == nil && tags[1].map { 235 - Tags.width($0, title: 50)! / 2 >= 200 } ?? true, "clear of a wide neighbour: \(tags)")
+    // Any mix of them, scrolled anywhere: the same tags.
+    let many = [bar(10, 30), bar(120, 8), bar(200, 90), bar(320, 150), bar(500, 25, title: 120)]
+    check(Tags.tags(many) == Tags.tags(many.map { bar($0.start - 777, $0.width, title: $0.title) }), "scrolling changes nothing")
+
+    check(TransitionZoom.pixelsPerBeat(beats: 32, viewport: 1280, range: 0.25...256) == 20, "a transition fills half the view")
+    check(TransitionZoom.pixelsPerBeat(beats: 1, viewport: 1280, range: 0.25...256) == 256, "never past the closest zoom")
+}
+
 section("tempo strip: point labels do not overlap") {
     let strip = CGRect(x: 0, y: 30, width: 1000, height: 58)
     let label = CGSize(width: 30, height: 12)
@@ -6199,6 +6258,10 @@ section("shortcuts: one key, one action") {
 
     let data = try! JSONEncoder().encode(map)
     check((try? JSONDecoder().decode(ShortcutMap.self, from: data)) == map, "stored and read back")
+    // Stored before ⇧⌥← came with an action of its own.
+    let older = #"{"changed":{"pageLeft":[{"key":"left","command":false,"shift":true,"option":true,"control":false}]}}"#
+    let kept = try! JSONDecoder().decode(ShortcutMap.self, from: Data(older.utf8))
+    check(kept.action(for: KeyCombo("left", shift: true, option: true)) == .pageLeft, "a key given by hand stays with its action")
     map.reset(.mute)
     check(map.keys(.mute) == ShortcutAction.mute.standard && map.keys(.deleteVolume).isEmpty, "reset takes its key back")
     check(!map.isChanged(.mute) && !map.isChanged(.deleteVolume) && map.isChanged(.split), "only what differs is kept")
