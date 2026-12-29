@@ -434,6 +434,7 @@ struct BeatgridEditor: View {
                                 legend showLegend: Bool, windowLabel: Bool, compact: Bool = false) -> some View {
         HStack(spacing: compact ? 6 : 10) {
             playButton(bpm: bpm, first: first, compact: compact)
+            playheadButton(grid: grid, compact: compact)
             Toggle(isOn: $cycle) {
                 Label("Cycle", systemImage: "repeat")
                     .labelStyle(.adaptive(iconOnly: compact))
@@ -471,7 +472,6 @@ struct BeatgridEditor: View {
                 .fixedSize()
             }
             .help("How much of the song the strip shows, either side of the middle, in seconds")
-            playheadButton(grid: grid, compact: compact)
         }
     }
 
@@ -510,13 +510,13 @@ struct BeatgridEditor: View {
                 centreSeconds = seconds
                 selectedLine = BeatLines.nearestLine(to: seconds, bpm: grid.bpm, firstBeat: grid.firstBeatSeconds)
             } label: {
-                Label("Center Playhead", systemImage: "scope")
+                Label("Center", systemImage: "scope")
                     .labelStyle(.adaptive(iconOnly: compact))
             }
             .fixedSize()
             .disabled(seconds == nil)
             .help(seconds == nil ? "The timeline's playhead is not over a clip of this song"
-                                 : "Show the spot under the timeline's playhead")
+                                 : "Center Playhead: show the spot under the timeline's playhead")
         }
     }
 

@@ -117,8 +117,10 @@ struct HelpView: View {
                 ("Toolbar", "Mix | Live; the transport - go to start, play, Rec - and one readout of bar, time and BPM, and beside it the output level in dBFS and LUFS-S, all in the middle; at the right the inspector switch."),
                 ("Left", "The library, as a sidebar. The sidebar button in the toolbar shows and hides it."),
                 ("Timeline bar", "Above the ruler: at the left the Move mode and, with an automation tool, how it draws; in the middle the **tool** (Clips, Volume, Pan, LPF, HPF); at the right Follow Playhead and zoom. In a narrow window the names get shorter and zoom goes; the mouse wheel, a pinch and + / − still zoom."),
-                ("Middle", "The ruler, the **tempo** lane (› folds it to a strip) and the lanes, numbered from **1**, each with mute (M), solo (S), its stems (›) and two knobs. A new mix starts with Lane 1 and 2; **+ Lane** under the last one adds another, up to six, and **− Lane** beside it removes the bottom lane while it is empty (two always stay). Click a lane's coloured edge to change its colour."),
+                ("Overview", "The whole mix in a strip above the ruler, a thin row per lane, with a frame around what the timeline shows. Drag the frame to scroll, down and up to zoom in and out, or one of its edges; click beside it to go there; double-click for the whole mix, and again to go back. While the mix plays, Follow Playhead waits until the playhead is back in sight. View › Overview (⌥⌘O) or a right-click on it hides it."),
+                ("Middle", "The ruler, the **tempo** lane (› folds it to a strip) and the lanes, numbered from **1**, each with mute (M), solo (S), its stems (›) and two knobs. A new mix starts with Lane 1 and 2; **+ Lane** under the last one adds another, up to six, and **− Lane** beside it removes the bottom lane while it is empty (two always stay). Click a lane's coloured edge to change its colour, drag the lower edge of its header to change its height. Lanes that do not fit are scrolled with the bar at the right or the mouse wheel over the headers; below the last one the space stays free."),
                 ("Inspector", "The selected clip: Lock, Loop and Mute on top, then **Transition**, always open, with a picture of the one chosen; below it Tempo, Level, Key and Grid, each folded and opened by a click on its title. Beside the timeline on its left; View › Inspector on the Left off puts it at the window's right edge. Shown and hidden with the inspector button."),
+                ("Songs", "At the foot of the inspector: the songs of the mix in the order they come in, with the time each one starts and ▶ at those that are playing. Click one to select its clip, double-click to go to it in the timeline; the playhead stays. Drag the edge above the list to make it higher, click its title to fold it."),
                 ("Beatgrid drawer", "Opened under the timeline for one track, with its own header, controls, waveform, cue points and loop marking; E folds it to a bar and back, Done closes it. See Beatgrid and BPM."),
                 ("Status line", "At the bottom: how many clips and how long the mix is, and what is selected."),
             ])
@@ -192,12 +194,14 @@ struct HelpView: View {
                 ("Drag a clip", "Move it - to the nearest step of the Move mode (a bar line in Full), and to another lane. The whole selection moves together, with the automation drawn on it. A locked clip, or one in the selection, does not move."),
                 ("Drag a clip's edge", "Trim it, on quarter beats. On a looping clip the edge extends the loop."),
                 ("Drag in empty space", "Nothing - no rectangle, and the playhead stays."),
+                ("Drag a lane header's lower edge", "Make the lane higher or lower, with ⌥ all lanes; double-click the edge for the standard height. The heights are kept on this Mac, not in the mix."),
+                ("Drag a clip past the top or bottom", "The lanes scroll along, to one that is out of sight."),
                 ("Click or drag the ruler", "Move the playhead."),
                 ("Click a lane's colour bar", "Choose the lane's colour from one of seven palettes - Classic, Standard, Pastel, Bold, Earthy, Neon, Grays -, from those used last, or any other from the colour well. Automatic goes back to the colour the lane has by its place; Automatic colours says which palette those come from, for the whole mix. Both are saved with the mix and undoable."),
                 ("Right-click a clip or a stem row", "Selects it and offers Mute, Delete Volume, Delete Pan, Delete LPF, Delete HPF, Delete All Automation, Delete Transition, Separate Stems and Delete Stems, each with its key on the right (Settings › Shortcuts). On a stem row the automation deleted is that stem's; on a folded lane the clip's and its stems'; on an expanded lane the clip's own. Delete All Automation always means the whole clip with its stems. With several clips selected it applies to all of them. Delete Transition takes the clip's bar nearest the pointer. What is greyed out has nothing to delete."),
                 ("Volume line, VOL PAN LPF HPF", "Every clip shows its volume as a line over the waveform. The small labels at the right of its title - or of a stem row - name the automation drawn there, whichever tool is chosen. The one the chosen tool edits is in the accent colour, like the tool itself in the timeline bar; a dot stands for them where there is no room."),
                 ("Pinch", "Zoom."),
-                ("Mouse wheel", "Zoom around the pointer: away from you zooms in, towards you out. ⇧ with the wheel scrolls sideways, as before; on a trackpad a sideways swipe scrolls, an up or down swipe zooms."),
+                ("Mouse wheel", "Zoom around the pointer: away from you zooms in, towards you out. ⇧ with the wheel scrolls sideways, as before; on a trackpad a sideways swipe scrolls, an up or down swipe zooms. Over the lane headers it scrolls the lanes."),
             ])
             HelpHeading("Keys")
             HelpKeys([
@@ -291,7 +295,7 @@ struct HelpView: View {
                 ("Cycle", "With a stretch marked, Play goes round it until stopped. While it plays, ← → move the stretch's start a beat, ⌥← ⌥→ its end; with ⇧ a bar. The loop follows at once."),
                 ("⌥-click a kick", "Put bar one there."),
                 ("Window", "How much of the song the strip shows, either side of the middle: ±2, ±5, ±15 or ±30 seconds, picked above the strip. Changing it holds the spot being played, or the middle of the view."),
-                ("Center Playhead", "Show the spot of the song that lies under the timeline's playhead. Available while a clip of this song is there."),
+                ("Center", "Center Playhead, between Play and Cycle: show the spot of the song that lies under the timeline's playhead. Available while a clip of this song is there."),
                 ("Marks", "The legend above the strip names them: bar lines strong, beat lines faint, bar 1 in amber. Along the bottom, the kicks the analyser hears: a faint tick on the grid, a red dot where a kick sits beside it. A row of red dots means bar one or the tempo is off. A kick that is quiet in the bass - a filtered intro - may get no mark."),
                 ("Grid fit (under the waveform)", "The whole track, eight bars a cell: green where the kicks sit on the grid, yellow and red as they move off it, grey where there is no steady kick. It is also the overview: the frame is the part shown above; click or drag to move it."),
                 ("Align to Kicks", "Shown when the kicks sit early or late on the whole track and moving bar one would put clearly more of them on the lines: moves bar one onto them."),
@@ -438,6 +442,7 @@ struct HelpView: View {
                 ("⌘1  /  ⌘2", "Mix tab / Live tab"),
                 ("Tab  /  ⇧Tab", "Next / previous tool: Clips, Volume, Pan, LPF, HPF"),
                 ("+  /  −", "Zoom in / out (numeric keypad or main keys); hold to repeat"),
+                ("⌥⌘O", "Show or hide the overview"),
                 ("E  /  ⌘E", "Edit the beatgrid of the selected clip or library track; again folds the drawer"),
             ])
             HelpHeading("Clips tool")

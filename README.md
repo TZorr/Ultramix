@@ -130,7 +130,15 @@ unless you ask it to.
   hold. **⌥← / ⌥→** move the selected clips a beat, with **⇧** a bar, with
   **⌃** eight bars, and **⌘** while dragging lands on any beat. Trim, split, duplicate, loop and mute clips; everything is undoable.
   The mouse wheel zooms around the pointer (⇧ scrolls sideways), as do a
-  pinch and **+** / **−**.
+  pinch and **+** / **−**. Drag the lower edge of a lane's header to make the
+  lane higher or lower (**⌥**: all lanes); lanes that do not fit scroll with
+  the bar at the right or the wheel over the headers.
+- **Overview** — the whole mix in a strip above the ruler, with a frame
+  around what the timeline shows: drag it to scroll, down and up to zoom,
+  click beside it to go there, double-click for the whole mix and back.
+  **⌥⌘O** hides it.
+- **Song list** — at the foot of the inspector, the songs in the order they
+  come in, with their start times; a double-click goes to the clip.
 - **One tempo map** — each clip sets the tempo the mix reaches at its tempo
   point, and the mix ramps between them. The tempo changes only on beat
   boundaries, where the transient hides it, and every clip follows it through

@@ -227,14 +227,19 @@ enum TimelineDrawing {
         ruler(&context, size, layout)
         transitionStrip(&context, size, snapshot, layout)
         tempoLane(&context, size, snapshot, layout)
+        // Scrolled up, the lanes go under the strips above them.
+        var lanes = context
+        lanes.clip(to: Path(layout.lanesRect))
         for clip in snapshot.clips {
-            self.clip(&context, clip, snapshot.laneColors[clip.lane], snapshot.nameColors[clip.lane], snapshot.look, snapshot.clipSelection, (snapshot.tool.kind, snapshot.accent), size, layout)
+            self.clip(&lanes, clip, snapshot.laneColors[clip.lane], snapshot.nameColors[clip.lane], snapshot.look, snapshot.clipSelection, (snapshot.tool.kind, snapshot.accent), size, layout)
         }
     }
 
     static func front(_ context: inout GraphicsContext, size: CGSize, snapshot: TimelineSnapshot, layout: TimelineLayout) {
         draftBar(&context, snapshot, layout)
-        automation(&context, size, snapshot, layout)
+        var lanes = context
+        lanes.clip(to: Path(layout.lanesRect))
+        automation(&lanes, size, snapshot, layout)
         markSpan(&context, size, snapshot, layout)
     }
 
@@ -245,24 +250,29 @@ enum TimelineDrawing {
         context.fill(Path(CGRect(x: 0, y: 0, width: size.width, height: TimelineLayout.rulerHeight)),
                      with: .color(Color.primary.opacity(0.05)))
         context.fill(Path(layout.tempoRect), with: .color(Color.primary.opacity(0.025)))
+        var lanes = context
+        lanes.clip(to: Path(layout.lanesRect))
         var separators = Path()
-        var bottom = layout.lanesTop
         for lane in layout.laneOrder {
             let rect = layout.laneRect(lane)
             let audible = snapshot.laneMask & (1 << lane) != 0
-            context.fill(Path(rect), with: .color(audible ? snapshot.laneColors[lane].opacity(snapshot.look.laneTint) : Color.black.opacity(0.14)))
+            lanes.fill(Path(rect), with: .color(audible ? snapshot.laneColors[lane].opacity(snapshot.look.laneTint) : Color.black.opacity(0.14)))
             separators.move(to: CGPoint(x: 0, y: rect.minY))
             separators.addLine(to: CGPoint(x: size.width, y: rect.minY))
-            bottom = max(bottom, rect.maxY)
         }
-        // Under the last lane, the strip beside "+ Lane" stays empty.
-        separators.move(to: CGPoint(x: 0, y: bottom))
-        separators.addLine(to: CGPoint(x: size.width, y: bottom))
-        for y in [TimelineLayout.rulerHeight, layout.tempoRect.minY] {
-            separators.move(to: CGPoint(x: 0, y: y))
-            separators.addLine(to: CGPoint(x: size.width, y: y))
+        separators.move(to: CGPoint(x: 0, y: layout.lanesBottom))
+        separators.addLine(to: CGPoint(x: size.width, y: layout.lanesBottom))
+        lanes.stroke(separators, with: .color(Color.primary.opacity(0.12)), lineWidth: 1)
+        // Under the last lane the timeline is empty, down to its end.
+        let below = max(layout.lanesTop, layout.lanesBottom)
+        context.fill(Path(CGRect(x: 0, y: below, width: size.width, height: max(0, size.height - below))),
+                     with: .color(Color.black.opacity(context.environment.colorScheme == .dark ? 0.18 : 0.05)))
+        var strips = Path()
+        for y in [TimelineLayout.rulerHeight, layout.tempoRect.minY, layout.lanesTop] {
+            strips.move(to: CGPoint(x: 0, y: y))
+            strips.addLine(to: CGPoint(x: size.width, y: y))
         }
-        context.stroke(separators, with: .color(Color.primary.opacity(0.12)), lineWidth: 1)
+        context.stroke(strips, with: .color(Color.primary.opacity(0.12)), lineWidth: 1)
     }
 
     /// Every how many bars a line (or label) goes, so that they are at least
@@ -286,6 +296,8 @@ enum TimelineDrawing {
         let strongStep = barStep(barWidth: barWidth, minimum: 56)
         let bars = barRange(layout)
         let top = TimelineLayout.rulerHeight
+        // No grid in the free room under the lanes: nothing can lie there.
+        let bottom = min(size.height, max(layout.lanesTop, layout.lanesBottom))
         var faint = Path()
         var strong = Path()
         var bar = bars.lowerBound - bars.lowerBound % lineStep
@@ -293,10 +305,10 @@ enum TimelineDrawing {
             let x = layout.x(Double(bar * 4))
             if bar % strongStep == 0 {
                 strong.move(to: CGPoint(x: x, y: top))
-                strong.addLine(to: CGPoint(x: x, y: size.height))
+                strong.addLine(to: CGPoint(x: x, y: bottom))
             } else {
                 faint.move(to: CGPoint(x: x, y: top))
-                faint.addLine(to: CGPoint(x: x, y: size.height))
+                faint.addLine(to: CGPoint(x: x, y: bottom))
             }
             bar += lineStep
         }
@@ -305,7 +317,7 @@ enum TimelineDrawing {
             for beat in max(0, Int(visible.lowerBound))...max(0, Int(visible.upperBound)) where beat % 4 != 0 {
                 let x = layout.x(Double(beat))
                 faint.move(to: CGPoint(x: x, y: layout.lanesTop))
-                faint.addLine(to: CGPoint(x: x, y: size.height))
+                faint.addLine(to: CGPoint(x: x, y: bottom))
             }
         }
         context.stroke(faint, with: .color(Color.primary.opacity(0.05 * look.gridStrength)), lineWidth: 1)
@@ -474,12 +486,13 @@ enum TimelineDrawing {
         let (x0, x1) = (layout.x(range.lowerBound), layout.x(range.upperBound))
         guard x1 >= 0, x0 <= size.width else { return }
         let top = layout.lanesTop
-        context.fill(Path(CGRect(x: x0, y: top, width: x1 - x0, height: size.height - top)),
+        let bottom = min(size.height, max(top, layout.lanesBottom))
+        context.fill(Path(CGRect(x: x0, y: top, width: x1 - x0, height: bottom - top)),
                      with: .color(snapshot.accent.opacity(0.07)))
         var edges = Path()
         for x in [x0, x1] {
             edges.move(to: CGPoint(x: x, y: layout.transitionRect.maxY))
-            edges.addLine(to: CGPoint(x: x, y: size.height))
+            edges.addLine(to: CGPoint(x: x, y: bottom))
         }
         context.stroke(edges, with: .color(snapshot.accent.opacity(0.6)), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
     }
@@ -604,7 +617,8 @@ enum TimelineDrawing {
                              _ look: TimelineLook, _ selection: Color?, _ active: ActiveKind,
                              _ size: CGSize, _ layout: TimelineLayout) {
         let rect = layout.rect(for: clip.geometry, lane: clip.lane)
-        guard rect.maxX > -4, rect.minX < size.width + 4, rect.width > 0.5 else { return }
+        guard rect.maxX > -4, rect.minX < size.width + 4, rect.width > 0.5,
+              rect.maxY > layout.lanesTop, rect.minY < size.height else { return }
         let color = clip.outOfRange ? Color.red : laneColor
         let shape = Path(roundedRect: rect, cornerRadius: 5)
 
@@ -888,7 +902,7 @@ enum TimelineDrawing {
         let rect = layout.rect(for: clip.geometry, lane: lane)
         let x0 = max(rect.minX, 0)
         let x1 = min(rect.maxX, size.width)
-        guard x1 > x0 else { return }
+        guard x1 > x0, rect.maxY > layout.lanesTop, rect.minY < size.height else { return }
         let anchor = Double(clip.anchorBeat)
         let span = clip.geometry.start...clip.geometry.end
         let color = snapshot.laneColors[lane]

@@ -2390,22 +2390,26 @@ section("clip stems: gain, mute, automation, split, duplicate, file, undo") {
     check(loaded?.clips.last?.parts.isNeutral == true, "unreadable stems load as neutral, the mix still loads")
 }
 
-section("lane geometry: shared by weight, held to the minimums") {
-    let equal = LaneGeometry.heights(total: 600, expanded: [false, false, false])
-    check(equal == [200, 200, 200], "nothing expanded: a third each, as before: \(equal)")
-    let one = LaneGeometry.heights(total: 600, expanded: [false, true, false])
-    check(one == [120, 360, 120], "one expanded counts three: \(one)")
-    let all = LaneGeometry.heights(total: 600, expanded: [true, true, true])
-    check(all == [200, 200, 200], "all expanded: equal again")
-    // 210 shared 3 : 1 : 1 would leave the collapsed lanes 42 each; they
-    // are held at 44, and the expanded lane takes the rest.
-    let tight = LaneGeometry.heights(total: 210, expanded: [true, false, false])
-    check(tight == [122, 44, 44], "a collapsed lane is held at 44: \(tight)")
-    let small = LaneGeometry.heights(total: 300, expanded: [true, true, false])
-    check(small.reduce(0, +) >= 300 - 1e-9 && small.allSatisfy { $0 >= 44 } && small[0] >= LaneGeometry.minimumExpanded,
-          "two expanded in a small window: every minimum held: \(small)")
-    let cramped = LaneGeometry.heights(total: 100, expanded: [true, false, false])
-    check(cramped == [LaneGeometry.minimumExpanded, 44, 44], "below the minimums they run past the bottom: \(cramped)")
+section("lane geometry: a height of its own, whatever the window's") {
+    check(LaneGeometry.height(own: 150, expanded: false) == 150, "a lane is as high as it was made")
+    check(LaneGeometry.height(own: 150, expanded: true) == 450, "expanded: its own row and four half as high")
+    let open = LaneGeometry.rows(laneHeight: 450)
+    check(open.clip == 150 && open.stem == 75, "expanding leaves the clip's row as high as it was: \(open)")
+    check(LaneGeometry.height(own: 5, expanded: false) == 44 && LaneGeometry.height(own: 9000, expanded: false) == 480, "held at both ends")
+    check(LaneGeometry.held(.nan) == LaneGeometry.standardLane, "nonsense from the settings is the standard height")
+    check(LaneGeometry.own(height: 600, expanded: true) == 200 && LaneGeometry.own(height: 90, expanded: true) == 44, "dragged while expanded")
+    let least = LaneGeometry.rows(laneHeight: LaneGeometry.height(own: 44, expanded: true))
+    check(least.clip == 44 && least.stem == 22, "the lowest, expanded: \(least)")
+
+    // Four lanes of 150 and the row under them, 628 points, in 400.
+    check(LaneGeometry.scroll(-20, content: 628, view: 400) == 0 && LaneGeometry.scroll(900, content: 628, view: 400) == 228, "scrolled no further than the lanes go")
+    check(LaneGeometry.scroll(50, content: 328, view: 400) == 0, "all in sight: nothing to scroll")
+    check(LaneGeometry.scroll(0, showing: 450, height: 150, content: 628, view: 400) == 200, "the last lane comes just into sight")
+    check(LaneGeometry.scroll(200, showing: 0, height: 150, content: 628, view: 400) == 0, "and the first")
+    check(LaneGeometry.scroll(100, showing: 150, height: 150, content: 628, view: 400) == 100, "one in sight stays where it is")
+    check(LaneGeometry.scroll(0, showing: 150, height: 450, content: 628, view: 400) == 150, "one higher than the view: its top")
+    check(LaneGeometry.edgeStep(y: 200, top: 100, bottom: 400) == 0 && LaneGeometry.edgeStep(y: 90, top: 100, bottom: 400) == -4
+          && LaneGeometry.edgeStep(y: 900, top: 100, bottom: 400) == 14, "a clip dragged out of the lanes scrolls them")
     for height in [116.0, 150, 360, 900] {
         let rows = LaneGeometry.rows(laneHeight: height)
         check(abs(rows.clip + 4 * rows.stem - height) < 1e-9 && rows.stem >= 18 && rows.clip >= 44 - 1e-9,
@@ -2413,6 +2417,59 @@ section("lane geometry: shared by weight, held to the minimums") {
     }
     let roomy = LaneGeometry.rows(laneHeight: 360)
     check(roomy.clip == 120 && roomy.stem == 60, "a third for the clip, a sixth each for the stems: \(roomy)")
+}
+
+section("overview: the frame, and dragging it") {
+    // 8000 points of timeline, 1000 of them seen, in a strip of 800: 800
+    // beats at 10 points each, a beat a point of the strip.
+    func window(_ offset: Double) -> OverviewWindow { OverviewWindow(offset: offset, view: 1000, content: 8000, width: 800) }
+    check(window(0).frame == 0...100 && window(2000).frame == 200...300 && window(7000).frame == 700...800, "the frame is what is seen")
+    check(OverviewWindow(offset: 0, view: 1000, content: 600, width: 800).frame == 0...800, "all in sight is the whole strip")
+    check(window(7900).frame == 790...800, "scrolled past the end it stays in the strip")
+    let narrow = OverviewWindow(offset: 400_000, view: 100, content: 800_000, width: 800)
+    check(narrow.frame.upperBound - narrow.frame.lowerBound == 8 && narrow.part(at: 400) == .inside, "never too narrow to take hold of")
+    let there = window(2000)
+    check(there.part(at: 197) == .leading && there.part(at: 303) == .trailing && there.part(at: 250) == .inside
+          && there.part(at: 190) == .beside, "its edges, its inside, and beside it")
+    check(window(0).offset(centredAt: 400) == 3500 && window(0).offset(centredAt: 795) == 7000, "a click brings the place into the middle")
+
+    func drag(_ offset: Double, at x: Double) -> OverviewDrag {
+        OverviewDrag(window(offset), span: 800, pixelsPerBeat: 10, range: 0.25...160, at: x)!
+    }
+    func gives(_ place: (pixelsPerBeat: Double, offset: Double), _ zoom: Double, _ offset: Double) -> Bool {
+        near(place.pixelsPerBeat, zoom, 1e-4) && near(place.offset, offset, 1e-3)
+    }
+    let inside = drag(2000, at: 250)
+    check(gives(inside.place(at: 300, down: 5), 10, 2500) && gives(inside.place(at: 0, down: 0), 10, 0)
+          && gives(inside.place(at: 800, down: 0), 10, 7000), "sideways it scrolls, no further than there is")
+    check(gives(inside.place(at: 250, down: 66), 20, 4500) && gives(inside.place(at: 250, down: -66), 5, 750), "down is closer, around the pointer")
+    check(gives(inside.place(at: 250, down: -5000), 1.25, 0) && gives(inside.place(at: 250, down: 5000), 160, 39_500), "all in sight at the furthest")
+    check(gives(drag(7900, at: 795).place(at: 795, down: 0), 10, 7900), "only pressed, nothing moves - past the end either")
+    check(gives(drag(2000, at: 200).place(at: 250, down: 0), 20, 5000) && gives(drag(2000, at: 300).place(at: 400, down: 0), 5, 1000),
+          "an edge moves alone")
+    check(gives(drag(0, at: 400).place(at: 400, down: 0), 10, 3500), "beside the frame: there first")
+    check(OverviewDrag(OverviewWindow(offset: 0, view: 0, content: 0, width: 0), span: 64, pixelsPerBeat: 10, range: 0.25...160, at: 0) == nil,
+          "no room is no error")
+    check(OverviewWindow.span(endBeat: 0) == 64 && OverviewWindow.span(endBeat: 1000) == 1064, "room behind the last clip, and in an empty mix")
+}
+
+section("song list: in their order, a split song once") {
+    var doc = MixDocument(laneCount: 3)
+    let first = try! doc.addClip(trackID: trackA, grid: testGrid, lane: 0, startBeat: 0, grids: grids)
+    let length = ClipGeometry(clip: doc.clips[0], grid: testGrid).end
+    let later = try! doc.addClip(trackID: trackA, grid: testGrid, lane: 1, startBeat: length + 64, grids: grids)
+    let one = SongList.entries(doc, grids: grids)
+    check(one.map(\.id) == [first, later], "the same song coming back is there twice: \(one.count)")
+    check(one[0].start < one[1].start && one[1].lane == 1, "by when they come in")
+    _ = try! doc.splitClip(first, at: 100, grids: grids)
+    let split = SongList.entries(doc, grids: grids)
+    check(split.count == 2 && split[0].clips.count == 2 && split[0].start == one[0].start && split[0].end == one[0].end,
+          "split, it is still one: \(split.map(\.clips.count))")
+    doc.clips[0].muted = true
+    check(!SongList.entries(doc, grids: grids)[0].muted, "one piece muted: still heard")
+    for i in doc.clips.indices { doc.clips[i].muted = true }
+    check(SongList.entries(doc, grids: grids).allSatisfy(\.muted), "all muted: silent")
+    check(SongList.entries(doc, grids: { _ in nil }).isEmpty && SongList.entries(MixDocument(), grids: grids).isEmpty, "nothing analysed, nothing there")
 }
 
 section("renderer: clip gain scales the clip exactly") {

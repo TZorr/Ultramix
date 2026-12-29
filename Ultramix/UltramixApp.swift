@@ -22,6 +22,7 @@ struct UltramixApp: App {
     static let mainWindow = "main"
     static let showLibraryKey = "showLibrary"
     static let inspectorOnLeftKey = "inspectorOnLeft"
+    static let showOverviewKey = "showOverview"
 
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var model = AppModel()
@@ -31,6 +32,7 @@ struct UltramixApp: App {
     /// Empty while the system's own accent is in use; see AppAccent.
     @AppStorage("accentColor") private var accentHex = AppAccent.system
     @AppStorage(UltramixApp.inspectorOnLeftKey) private var inspectorOnLeft = true
+    @AppStorage(UltramixApp.showOverviewKey) private var showOverview = true
 
     var body: some Scene {
         Window("Ultramix", id: Self.mainWindow) {
@@ -58,6 +60,8 @@ struct UltramixApp: App {
                     }
                 }
                 Divider()
+                Toggle("Overview", isOn: $showOverview)
+                    .menuBarKey(.overview)
                 Toggle("Inspector on the Left", isOn: $inspectorOnLeft)
                 Divider()
             }

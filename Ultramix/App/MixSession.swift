@@ -159,6 +159,40 @@ final class MixSession {
         prepareExpandedStems()
     }
 
+    /// How high each lane's own row is, where that was set (LaneGeometry).
+    /// View state too, kept on this Mac - the live set's apart from the mix's.
+    private(set) var laneHeights: [Int: Double] = [:]
+    private var laneHeightsKey: String { isLive ? "laneHeights.live" : "laneHeights" }
+
+    func laneHeight(_ lane: Int) -> Double { LaneGeometry.held(laneHeights[lane] ?? LaneGeometry.standardLane) }
+
+    /// Sets the height of these lanes' own rows. A drag stores it only when
+    /// it ends (`storeLaneHeights`).
+    func setLaneHeight(_ height: Double, lanes: [Int]) {
+        for lane in lanes where laneHeights[lane] != height { laneHeights[lane] = height }
+    }
+
+    func storeLaneHeights() {
+        let stored = Dictionary(uniqueKeysWithValues: laneHeights.map { (String($0), $1) })
+        UserDefaults.standard.set(stored, forKey: laneHeightsKey)
+    }
+
+    private func readLaneHeights() {
+        let stored = UserDefaults.standard.dictionary(forKey: laneHeightsKey) as? [String: Double] ?? [:]
+        for (lane, height) in stored {
+            if let lane = Int(lane), (0..<Clip.maxLanes).contains(lane) { laneHeights[lane] = LaneGeometry.held(height) }
+        }
+    }
+
+    /// A clip the timeline is asked to go to (the song list); a new one every
+    /// time, so the same clip can be asked for twice.
+    struct Reveal: Equatable {
+        let clip: UUID
+        private let stamp = UUID()
+        init(clip: UUID) { self.clip = clip }
+    }
+    var reveal: Reveal?
+
     /// The stems' waveforms of the separated songs on the expanded lanes.
     private func prepareExpandedStems() {
         let tracks = document.clips.filter { expandedLanes.contains($0.lane) }.map(\.trackID)
@@ -226,6 +260,7 @@ final class MixSession {
     init(library: Library, live: Bool = false) {
         self.library = library
         isLive = live
+        readLaneHeights()
         rebuild()
         if live {
             let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
@@ -858,6 +893,9 @@ final class MixSession {
         guard document.lanes.count < before else { return }
         liveOrder = order.filter { $0 != lane }.map { $0 > lane ? $0 - 1 : $0 }
         expandedLanes = Set(expanded.filter { $0 != lane }.map { $0 > lane ? $0 - 1 : $0 })
+        laneHeights = Dictionary(uniqueKeysWithValues: laneHeights.filter { $0.key != lane }
+            .map { ($0.key > lane ? $0.key - 1 : $0.key, $0.value) })
+        storeLaneHeights()
     }
 
     var liveSubtitle: String {

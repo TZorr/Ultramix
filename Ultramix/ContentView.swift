@@ -3,7 +3,8 @@
 //  Ultramix
 //
 //  The main window: the library as a sidebar on the left, the timeline in the
-//  middle with its own bar above the ruler, the selected clip's inspector
+//  middle with its own bar above the ruler, the selected clip's inspector -
+//  with the songs of the mix in their order at its foot -
 //  beside the timeline on its left - or, with View › Inspector on the Left
 //  off, at the window's right edge - and the transport in the window's
 //  toolbar. Library and inspector can each be put away.
@@ -59,7 +60,7 @@ struct ContentView: View {
         } detail: {
             HStack(spacing: 0) {
                 if inspectorOnLeft && showInspector {
-                    ClipInspector(session: session, library: library)
+                    InspectorPane(session: session, library: library)
                         .windowSurface()
                         .frame(width: 300)
                     Divider()
@@ -70,7 +71,7 @@ struct ContentView: View {
         }
         .inspector(isPresented: Binding(get: { showInspector && !inspectorOnLeft },
                                         set: { if !inspectorOnLeft { showInspector = $0 } })) {
-            ClipInspector(session: session, library: library)
+            InspectorPane(session: session, library: library)
                 .windowSurface()
                 .inspectorColumnWidth(min: 270, ideal: 300, max: 380)
         }

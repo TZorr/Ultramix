@@ -67,7 +67,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
     case nudgePhraseLeft, nudgePhraseRight, editBeatgrid, separateStems, deleteStems
     case deleteVolume, deletePan, deleteLowPass, deleteHighPass, deleteAutomation, applyTransition, deleteTransition
     case toolClips, toolVolume, toolPan, toolLowPass, toolHighPass, nextTool, previousTool
-    case zoomIn, zoomOut, scrollLeft, scrollRight, pageLeft, pageRight
+    case zoomIn, zoomOut, scrollLeft, scrollRight, pageLeft, pageRight, overview
     case undo, redo, find
     case newMix, openMix, save, saveAs, bounce, addTracks, scanFiles
 
@@ -114,6 +114,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .scrollRight: "Scroll right"
         case .pageLeft: "Scroll a whole screen left"
         case .pageRight: "Scroll a whole screen right"
+        case .overview: "Show or hide the overview"
         case .undo: "Undo"
         case .redo: "Redo"
         case .find: "Search the library"
@@ -158,6 +159,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         case .scrollRight: [KeyCombo("right")]
         case .pageLeft: [KeyCombo("left", shift: true)]
         case .pageRight: [KeyCombo("right", shift: true)]
+        case .overview: [KeyCombo("o", command: true, option: true)]
         case .undo: [KeyCombo("z", command: true)]
         case .redo: [KeyCombo("z", command: true, shift: true)]
         case .find: [KeyCombo("f", command: true)]
@@ -232,7 +234,7 @@ nonisolated enum ShortcutAction: String, CaseIterable, Identifiable, Sendable {
         ("Automation and Transitions", [.deleteVolume, .deletePan, .deleteLowPass, .deleteHighPass, .deleteAutomation,
                                         .applyTransition, .deleteTransition]),
         ("Tools", [.toolClips, .toolVolume, .toolPan, .toolLowPass, .toolHighPass, .nextTool, .previousTool]),
-        ("Zoom and Scrolling", [.zoomIn, .zoomOut, .scrollLeft, .scrollRight, .pageLeft, .pageRight]),
+        ("Zoom and Scrolling", [.zoomIn, .zoomOut, .scrollLeft, .scrollRight, .pageLeft, .pageRight, .overview]),
         ("Edit", [.undo, .redo, .find]),
         ("File", [.newMix, .openMix, .save, .saveAs, .bounce, .addTracks, .scanFiles]),
     ]

@@ -2,7 +2,8 @@
 //  TimelinePanel.swift
 //  Ultramix
 //
-//  The timeline view: lane headers on the left, and the scrolling timeline -
+//  The timeline view: the overview on top (TimelineOverview), lane headers on
+//  the left, and the scrolling timeline -
 //  two Canvases (TimelineDrawing) pinned to the viewport inside a horizontal
 //  ScrollView, so the system provides the scrolling while the drawing only
 //  covers what is on screen.
@@ -22,8 +23,12 @@
 //  ScrollView has no use for vertical wheel deltas, so they are taken from
 //  the event stream before it sees them - only while the pointer is over the
 //  timeline and no drag is under way; ⇧ (scroll sideways) and ⌃ (the
-//  system's zoom) pass through, and so does a sideways trackpad swipe.
+//  system's zoom) pass through, and so does a sideways trackpad swipe. Over
+//  the lane headers it scrolls the lanes.
 //
+//  Up and down only the lanes scroll, under the ruler and the strips below
+//  it. They do that in the drawing (TimelineLayout.scrollY), not in a
+//  ScrollView: the wheel over the timeline is its zoom.
 //
 //  A drag is one undo step, recorded when it actually starts moving something,
 //  not on mouse-down: a click that selects a clip must not leave an empty step
@@ -45,12 +50,23 @@ struct TimelinePanel: View {
     @Binding var tempoFolded: Bool
 
     @State private var scrollX: CGFloat = 0
+    /// How far the lanes are scrolled up, as asked for; `heldScrollY` is how
+    /// far they are.
+    @State private var scrollY: CGFloat = 0
     @State private var scrollPosition = ScrollPosition(edge: .leading)
     /// The live set's lane order as it was when a drag began, held until
     /// it ends: dragging a clip past another would otherwise reorder the
     /// rows under the pointer, and the clip would jump lanes.
     @State private var heldOrder: [Int]?
     @State private var viewportWidth: CGFloat = 800
+    @State private var viewportHeight: CGFloat = 600
+    /// Following the playhead rests: the view was taken elsewhere on purpose
+    /// while it plays. Until the playhead is in sight again, or stops - and
+    /// not before this moment, when the view has got to where it was sent.
+    @State private var followRests: Date?
+    /// What was shown before the overview's double-click showed the whole
+    /// mix, and the zoom that gave.
+    @State private var wholeFrom: (near: Double, pixelsPerBeat: Double, scrollX: CGFloat)?
     @State private var drag: DragState?
     @State private var draft: DraftGesture?
     @State private var automationSelection: AutomationSelection?
@@ -82,6 +98,7 @@ struct TimelinePanel: View {
     @State private var wheel = WheelState()
     @FocusState private var focused: Bool
     @Environment(\.accent) private var accent
+    @AppStorage(UltramixApp.showOverviewKey) private var showOverview = true
     @AppStorage(TimelineLook.clipFillKey) private var clipFill = TimelineLook.standard.clipFill
     @AppStorage(TimelineLook.gridStrengthKey) private var gridStrength = TimelineLook.standard.gridStrength
     @AppStorage(TimelineLook.laneTintKey) private var laneTint = TimelineLook.standard.laneTint
@@ -100,6 +117,10 @@ struct TimelinePanel: View {
         /// Where the pointer is over the timeline, in view coordinates; nil
         /// when it is elsewhere.
         var pointer: CGPoint?
+        /// Scrolls the lanes while a clip is dragged out of them at the top
+        /// or bottom, and where the pointer is then.
+        var edgeTimer: Timer?
+        var dragPoint = CGPoint.zero
         var monitor: Any?
         /// The window the timeline is in, for the keys it takes with ⌘.
         weak var window: NSWindow?
@@ -148,17 +169,68 @@ struct TimelinePanel: View {
         case nothing
     }
 
-    var body: some View {
+    /// The overview over the timeline, in the same columns as that.
+    private var overview: some View {
         HStack(spacing: 0) {
-            LaneHeaders(session: session, order: heldOrder ?? session.laneOrder, tempoFolded: $tempoFolded)
+            Text("Overview")
+                .font(.callout.weight(.semibold))
+                .padding(.leading, 12)
+                .frame(width: Self.headerWidth, alignment: .leading)
+            Divider()
+            TimelineOverview(session: session, scrollX: scrollX, viewport: viewportWidth, pixelsPerBeat: pixelsPerBeat) { zoomed, offset in
+                restFollowing()
+                // The points left free before beat 0 are shown again once
+                // that is where it is scrolled to.
+                zoom(to: zoomed, keeping: offset / zoomed, at: offset > 0 ? 0 : TimelineLayout.leadingPad)
+            } letGo: {
+                focused = true
+            } toggleWhole: {
+                toggleWholeMix()
+            }
+            Color.clear.frame(width: TimelineScrollbar.height + 1)
+        }
+        .frame(height: TimelineOverview.height)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .contentShape(Rectangle())
+        .contextMenu {
+            Button("Hide Overview") { showOverview = false }
+                .menuShortcut(.overview)
+        }
+    }
+
+    private var tempoHeight: CGFloat {
+        tempoFolded ? TimelineLayout.tempoFoldedHeight : TimelineLayout.tempoOpenHeight
+    }
+
+    private var laneOrder: [Int] { heldOrder ?? session.laneOrder }
+
+    /// The lanes' heights top to bottom, for the timeline and its headers.
+    private var laneHeights: [CGFloat] {
+        laneOrder.map { CGFloat(LaneGeometry.height(own: session.laneHeight($0), expanded: session.expandedLanes.contains($0))) }
+    }
+
+    /// How much of the lanes can be seen at once.
+    private var lanesView: CGFloat { max(0, viewportHeight - TimelineLayout.lanesTop(tempoHeight: tempoHeight)) }
+
+    /// How far the lanes are scrolled: what was asked for, as far as there
+    /// are lanes - fewer or lower ones, or a higher window, hold it back.
+    private var heldScrollY: CGFloat {
+        CGFloat(LaneGeometry.scroll(Double(scrollY), content: Double(TimelineLayout.lanesContent(laneHeights)), view: Double(lanesView)))
+    }
+
+    private func makeLayout(_ size: CGSize) -> TimelineLayout {
+        TimelineLayout(pixelsPerBeat: pixelsPerBeat, scrollX: scrollX, scrollY: heldScrollY, size: size,
+                       laneOrder: laneOrder, heights: laneHeights, expanded: session.expandedLanes, tempoHeight: tempoHeight)
+    }
+
+    private var timeline: some View {
+        HStack(spacing: 0) {
+            LaneHeaders(session: session, order: laneOrder, heights: laneHeights, scrollY: heldScrollY, tempoFolded: $tempoFolded)
                 .frame(width: Self.headerWidth)
             Divider()
             VStack(spacing: 0) {
             GeometryReader { geometry in
-                let layout = TimelineLayout(pixelsPerBeat: pixelsPerBeat, scrollX: scrollX, size: geometry.size,
-                                            laneOrder: heldOrder ?? session.laneOrder, expanded: session.expandedLanes,
-                                            tempoHeight: tempoFolded ? TimelineLayout.tempoFoldedHeight
-                                                                     : TimelineLayout.tempoOpenHeight)
+                let layout = makeLayout(geometry.size)
                 let look = TimelineLook(clipFill: clipFill, gridStrength: gridStrength, laneTint: laneTint)
                 let clipSelection = selectionStyle.color(own: selectionHex, accent: accent)
                 let snapshot = TimelineSnapshot(session: session, library: library, tool: tool, draft: draft,
@@ -178,9 +250,11 @@ struct TimelinePanel: View {
                                 Canvas { context, size in
                                     TimelineDrawing.front(&context, size: size, snapshot: snapshot, layout: layout)
                                 }
-                                PlayheadOverlay(session: session, layout: layout, follow: follow,
-                                                accent: accent) { target in
+                                PlayheadOverlay(session: session, layout: layout, follow: follow && followRests == nil,
+                                                rests: followRests, accent: accent) { target in
                                     scrollPosition.scrollTo(x: target)
+                                } resume: {
+                                    followRests = nil
                                 }
                             }
                             .frame(width: geometry.size.width, height: geometry.size.height)
@@ -208,8 +282,12 @@ struct TimelinePanel: View {
                 .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, x in
                     scrollX = x
                 }
-                .onAppear { viewportWidth = geometry.size.width }
-                .onChange(of: geometry.size.width) { _, width in viewportWidth = width }
+                // Not in onAppear: that one can come after the first change
+                // of size, with the size from before it.
+                .onGeometryChange(for: CGSize.self, of: { $0.size }) { size in
+                    viewportWidth = size.width
+                    viewportHeight = size.height
+                }
                 .onChange(of: pixelsPerBeat) { old, new in
                     if let anchor = wheel.pending {
                         wheel.pending = nil
@@ -231,14 +309,38 @@ struct TimelinePanel: View {
             }
             Divider()
             TimelineScrollbar(
-                scrollX: scrollX,
-                contentWidth: TimelineLayout.contentWidth(endBeat: session.endBeat, pixelsPerBeat: pixelsPerBeat,
-                                                          viewport: viewportWidth),
-                viewportWidth: viewportWidth
+                offset: scrollX,
+                content: TimelineLayout.contentWidth(endBeat: session.endBeat, pixelsPerBeat: pixelsPerBeat,
+                                                     viewport: viewportWidth),
+                viewport: viewportWidth
             ) { x in
                 scrollPosition.scrollTo(x: x)
             }
             }
+            Divider()
+            // Beside the lanes, which it scrolls, and not the strips above.
+            VStack(spacing: 0) {
+                Color.clear.frame(height: TimelineLayout.lanesTop(tempoHeight: tempoHeight))
+                TimelineScrollbar(axis: .vertical, offset: heldScrollY, content: TimelineLayout.lanesContent(laneHeights),
+                                  viewport: lanesView) { scrollY = $0 }
+                    .accessibilityLabel("Scroll the lanes")
+                Color.clear.frame(height: TimelineScrollbar.height + 1)
+            }
+            .frame(width: TimelineScrollbar.height)
+            .background(Color(nsColor: .controlBackgroundColor))
+        }
+        .onChange(of: session.reveal) { _, request in
+            if let request { reveal(request.clip) }
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if showOverview {
+                overview
+                Divider()
+            }
+            timeline
         }
         .focusable()
         .focused($focused)
@@ -259,6 +361,7 @@ struct TimelinePanel: View {
             if let monitor = wheel.monitor { NSEvent.removeMonitor(monitor) }
             wheel.monitor = nil
             wheel.pointer = nil
+            stopEdgeScroll()
         }
         // Every key of the timeline goes through the shortcuts as they are
         // set (Settings › Shortcuts). Here, on the view, and not in the menu
@@ -362,6 +465,7 @@ struct TimelinePanel: View {
         case .scrollRight: return scroll(1, page: false)
         case .pageLeft: return scroll(-1, page: true)
         case .pageRight: return scroll(1, page: true)
+        case .overview: showOverview.toggle()
         // The menu bar's alone: their keys always have ⌘.
         case .mixTab, .liveTab, .undo, .redo, .find, .newMix, .openMix, .save, .saveAs, .bounce, .addTracks,
              .scanFiles:
@@ -479,6 +583,40 @@ struct TimelinePanel: View {
         pixelsPerBeat = zoomed
     }
 
+    /// A double-click in the overview: the whole mix in sight - and once it
+    /// is, back to what was shown before.
+    private func toggleWholeMix() {
+        let fit = min(max(Double(viewportWidth) / OverviewWindow.span(endBeat: session.endBeat), TimelineZoom.range.lowerBound),
+                      TimelineZoom.range.upperBound)
+        restFollowing()
+        if let back = wholeFrom, abs(pixelsPerBeat - back.near) < 0.001 * back.near, scrollX < 1 {
+            wholeFrom = nil
+            zoom(to: back.pixelsPerBeat, keeping: Double(back.scrollX - TimelineLayout.leadingPad) / back.pixelsPerBeat, at: 0)
+            return
+        }
+        wholeFrom = (fit, pixelsPerBeat, scrollX)
+        zoom(to: fit, keeping: 0, at: TimelineLayout.leadingPad)
+    }
+
+    /// Shows a clip: its start near the left of the view, its lane in sight.
+    /// The zoom stays, and so does the playhead.
+    private func reveal(_ id: UUID) {
+        guard let clip = session.outline.clips.first(where: { $0.id == id }), let grid = session.grids(clip.trackID) else { return }
+        restFollowing()
+        zoom(to: pixelsPerBeat, keeping: ClipGeometry(clip: clip, grid: grid).start, at: viewportWidth * 0.1)
+        if let row = laneOrder.firstIndex(of: clip.lane) {
+            let heights = laneHeights
+            scrollY = CGFloat(LaneGeometry.scroll(Double(heldScrollY), showing: Double(heights.prefix(row).reduce(0, +)),
+                                                  height: Double(heights[row]), content: Double(TimelineLayout.lanesContent(heights)),
+                                                  view: Double(lanesView)))
+        }
+        focused = true
+    }
+
+    private func restFollowing() {
+        if session.isPlaying { followRests = Date().addingTimeInterval(0.4) }
+    }
+
     private var magnifyGesture: some Gesture {
         MagnifyGesture()
             .onChanged { value in
@@ -493,6 +631,7 @@ struct TimelinePanel: View {
     /// A wheel event over the timeline zooms around the pointer and goes no
     /// further; anything else is handed on untouched.
     private func wheelZoom(_ event: NSEvent) -> NSEvent? {
+        if overHeaders(event) { return wheelScroll(event) }
         guard let point = wheel.pointer, drag == nil else { return event }
         let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard !modifiers.contains(.shift), !modifiers.contains(.control),
@@ -517,6 +656,21 @@ struct TimelinePanel: View {
         wheel.anchor = (beat, point, now)
         wheel.pending = (beat, point.x)
         pixelsPerBeat = zoomed
+        return nil
+    }
+
+    /// The headers stand right beside the canvas, and are as high.
+    private func overHeaders(_ event: NSEvent) -> Bool {
+        guard let canvas = wheel.canvas, let window = canvas.window, event.window === window, window.attachedSheet == nil else { return false }
+        let point = canvas.convert(event.locationInWindow, from: nil)
+        return point.x >= -Self.headerWidth - 1 && point.x < 0 && point.y >= 0 && point.y < canvas.bounds.height
+    }
+
+    /// Over the lane headers the wheel scrolls the lanes, as in any list.
+    private func wheelScroll(_ event: NSEvent) -> NSEvent? {
+        guard abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX) else { return event }
+        let step = event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 20)
+        scrollY = heldScrollY - step
         return nil
     }
 
@@ -556,6 +710,7 @@ struct TimelinePanel: View {
                 update(value, layout, snapshot)
             }
             .onEnded { value in
+                stopEdgeScroll()
                 finish(value, layout)
                 drag = nil
                 heldOrder = nil
@@ -611,7 +766,13 @@ struct TimelinePanel: View {
             session.perform { $0.setRampStart(clip.id, to: beat) }
             return .rampStart(id: clip.id, started: true)
         }
-        guard let lane = layout.lane(atY: p.y) else { return .nothing }
+        guard let lane = layout.lane(atY: p.y) else {
+            // The free room under the lanes: lets go of what is selected.
+            session.selectedMark = nil
+            if !modifiers.contains(.shift) { session.selection = [] }
+            automationSelection = nil
+            return .nothing
+        }
         session.selectedMark = nil
         let beat = layout.beat(p.x)
         // A press in the stem rows of a clip whose song is not separated
@@ -866,10 +1027,42 @@ struct TimelinePanel: View {
         let grids = session.grids
         let ids = session.selection.contains(id) ? session.selection : [id]
         guard let step = session.moveMode.step(free: NSEvent.modifierFlags.contains(.command)) else { return }
+        scrollAtEdge(p, layout)
         session.perform(undoable: false, quiet: true) { document in
             try document.moveClips(ids, dragging: id, anchorBeat: layout.beat(p.x) - grab,
                                    lane: lane, step: step, grids: grids)
         }
+    }
+
+    /// A clip dragged above or below the lanes that are in sight scrolls
+    /// them, for as long as it is held there: the lane it is to go to may
+    /// be one of the others.
+    private func scrollAtEdge(_ p: CGPoint, _ layout: TimelineLayout) {
+        wheel.dragPoint = p
+        let area = layout.lanesRect
+        guard LaneGeometry.edgeStep(y: p.y, top: area.minY, bottom: area.maxY) != 0 else { return stopEdgeScroll() }
+        guard wheel.edgeTimer == nil else { return }
+        let timer = Timer(timeInterval: 1.0 / 30, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard case .moveClip(let id, let grab) = drag else { return stopEdgeScroll() }
+                let layout = makeLayout(CGSize(width: viewportWidth, height: viewportHeight))
+                let area = layout.lanesRect, p = wheel.dragPoint
+                let step = LaneGeometry.edgeStep(y: p.y, top: area.minY, bottom: area.maxY)
+                let target = CGFloat(LaneGeometry.scroll(Double(layout.scrollY) + step,
+                                                         content: Double(TimelineLayout.lanesContent(layout.heights)),
+                                                         view: Double(area.height)))
+                guard target != layout.scrollY else { return }
+                scrollY = target
+                moveClip(id, grab: grab, to: p, makeLayout(layout.size))
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        wheel.edgeTimer = timer
+    }
+
+    private func stopEdgeScroll() {
+        wheel.edgeTimer?.invalidate()
+        wheel.edgeTimer = nil
     }
 
     /// Whether a drag from this clip may start moving: not with the move
@@ -891,10 +1084,12 @@ struct TimelinePanel: View {
         let rect = CGRect(x: min(origin.x, point.x), y: min(origin.y, point.y),
                           width: abs(point.x - origin.x), height: abs(point.y - origin.y))
         marquee = rect
+        // Nothing of a lane that is scrolled out of sight.
+        let seen = rect.intersection(layout.lanesRect)
         let beats = layout.beat(rect.minX)...layout.beat(rect.maxX)
         var selection = AutomationSelection(kind: kind, part: part)
         for clip in snapshot.clips where !clip.locked && (part == nil || clip.lane == lane) {
-            let inRow = rect.intersection(layout.rowRect(clip.lane, part: part))
+            let inRow = seen.intersection(layout.rowRect(clip.lane, part: part))
             guard !inRow.isNull, inRow.height > 0 else { continue }
             let low = max(beats.lowerBound, clip.geometry.start)
             let high = min(beats.upperBound, clip.geometry.end)
@@ -1101,7 +1296,7 @@ struct TimelinePanel: View {
     }
 
     /// A right-click, or a click with ⌃.
-    private static func opensMenu(_ event: NSEvent?) -> Bool {
+    static func opensMenu(_ event: NSEvent?) -> Bool {
         guard let event else { return false }
         return switch event.type {
         case .rightMouseDown, .rightMouseDragged, .rightMouseUp: true
@@ -1260,17 +1455,23 @@ struct PlayheadOverlay: View {
     let session: MixSession
     let layout: TimelineLayout
     let follow: Bool
+    /// Set while following rests: from then on the playhead in sight, or
+    /// stopped, ends that (`resume`).
+    let rests: Date?
     /// Handed in as a value rather than read from the environment: this view
     /// lives inside a TimelineView, whose children only redraw when the
     /// inputs they were given change.
     let accent: Color
     let scroll: (CGFloat) -> Void
+    let resume: () -> Void
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 60)) { _ in
             let beat = session.playheadBeat()
             let x = layout.x(beat)
-            let turnPage = follow && session.isPlaying && (x > layout.size.width * 0.88 || x < 0)
+            let away = x > layout.size.width * 0.88 || x < 0
+            let turnPage = follow && session.isPlaying && away
+            let back = rests.map { Date() >= $0 && (!away || !session.isPlaying) } ?? false
             PlayheadMark(accent: accent)
                 .equatable()
                 .frame(width: PlayheadMark.width, height: layout.size.height)
@@ -1281,6 +1482,9 @@ struct PlayheadOverlay: View {
                 guard turn else { return }
                 let playheadContentX = CGFloat(beat * layout.pixelsPerBeat) + TimelineLayout.leadingPad
                 scroll(max(0, playheadContentX - layout.size.width * 0.1))
+            }
+            .onChange(of: back) { _, back in
+                if back { resume() }
             }
         }
     }
@@ -1313,18 +1517,16 @@ private struct PlayheadMark: View, Equatable {
 
 /// Lane names and mute/solo, beside the timeline.
 ///
-/// The rows are flexible and share the column's height; nothing here is
-/// sized from a measured value. Rows given a fixed height computed from the
-/// timeline's measured height made the column 15 points taller than what it
-/// had measured once the scroll bar appeared, and the inspector's split
-/// view went round in circles over the window's minimum size until AppKit
-/// aborted - every time a working directory opened.
+/// The rows take the height the column offers and ask for none: they are
+/// laid out inside it, as high as the lanes are and scrolled as far, and what
+/// does not fit is cut off (LaneRowsLayout). Rows that made the column taller
+/// than what it had been given once sent the inspector's split view round in
+/// circles over the window's minimum size until AppKit aborted - every time
+/// a working directory opened.
 ///
-/// The rows still line up with the canvas lanes by construction: the column
-/// holds the same ruler, transition and tempo heights at the top and the scroll bar's
-/// height at the bottom, and the three rows split what is left by the same
-/// weights as the timeline's lanes (LaneGeometry) - worked out from the
-/// height the column is given, never from one measured over there.
+/// They line up with the canvas lanes by construction: the column holds the
+/// same ruler, transition and tempo heights at the top and the scroll bar's
+/// height at the bottom, and the rows have the timeline's own heights.
 /// The tempo strip's header: its name, and the master tempo - a lock that
 /// holds the whole mix at one tempo, and the tempo it holds.
 /// The tempo lane's header: the master tempo, its lock, and the fold.
@@ -1387,6 +1589,9 @@ struct LaneHeaders: View {
     let session: MixSession
     /// The lanes top to bottom, as the timeline beside it draws them.
     let order: [Int]
+    /// Their heights, and how far they are scrolled up.
+    let heights: [CGFloat]
+    let scrollY: CGFloat
     @Binding var tempoFolded: Bool
 
     var body: some View {
@@ -1405,12 +1610,20 @@ struct LaneHeaders: View {
                 .overlay(alignment: .top) { Divider() }
             // In the rows' order, keyed by lane: a header moves with its
             // lane rather than being renamed.
-            LaneRowsLayout(expanded: order.map { session.expandedLanes.contains($0) }) {
+            LaneRowsLayout(heights: heights + [TimelineLayout.addLaneHeight], scrollY: scrollY) {
                 ForEach(order, id: \.self) { lane in
                     laneHeader(lane)
+                        .overlay(alignment: .bottom) {
+                            LaneResizeHandle(session: session, lane: lane, all: order)
+                                .padding(.leading, LaneColorButton.width)
+                        }
                 }
+                addLaneRow
             }
-            addLaneRow
+            .clipped()
+            // Cut off is not enough: a header scrolled out of sight would
+            // still take the clicks meant for what is there now.
+            .contentShape(Rectangle())
             // The scroll bar and its divider, under the timeline.
             Color.clear.frame(height: TimelineScrollbar.height + 1)
         }
@@ -1419,8 +1632,8 @@ struct LaneHeaders: View {
 
     /// Under the last lane: another lane, up to six, or one fewer. Both
     /// work at the bottom - added under the others, removed from under them
-    /// - so the lanes above never change their number. The timeline keeps
-    /// the same strip free beside it (TimelineLayout.addLaneHeight).
+    /// - so the lanes above never change their number. It scrolls with the
+    /// lanes (TimelineLayout.addLaneHeight).
     private var addLaneRow: some View {
         let count = session.outline.lanes.count
         let full = count >= Clip.maxLanes
@@ -1450,6 +1663,7 @@ struct LaneHeaders: View {
         .padding(.leading, 12)
         .frame(height: TimelineLayout.addLaneHeight)
         .overlay(alignment: .top) { Divider() }
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
     private func removeHelp(bottom: Int?, count: Int) -> String {
@@ -1553,20 +1767,66 @@ struct LaneHeaders: View {
     }
 }
 
-/// The lane headers top to bottom, at the heights the timeline gives its
-/// lanes (LaneGeometry), out of the height the column offers.
+/// The lower edge of a lane's header: dragged, it makes the lane higher or
+/// lower - with ⌥ all of them as high as this one -, and a double-click gives
+/// it the height a new lane has.
+struct LaneResizeHandle: View {
+    let session: MixSession
+    let lane: Int
+    let all: [Int]
+    @State private var base: Double?
+    @State private var hovering = false
+
+    var body: some View {
+        let expanded = session.expandedLanes.contains(lane)
+        Rectangle()
+            .fill(Color.primary.opacity(base != nil ? 0.6 : hovering ? 0.35 : 0))
+            .frame(height: 2)
+            .frame(maxWidth: .infinity)
+            .frame(height: 6, alignment: .bottom)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .pointerStyle(.rowResize)
+            // In window coordinates: the edge moves with the height it sets.
+            .gesture(
+                DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                    .onChanged { value in
+                        let start = base ?? LaneGeometry.height(own: session.laneHeight(lane), expanded: expanded)
+                        if base == nil { base = start }
+                        set(LaneGeometry.own(height: start + Double(value.translation.height), expanded: expanded))
+                    }
+                    .onEnded { _ in
+                        base = nil
+                        session.storeLaneHeights()
+                    }
+            )
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                set(LaneGeometry.standardLane)
+                session.storeLaneHeights()
+            })
+            .help("Drag to make lane \(LaneStyle.number(lane)) higher or lower, with ⌥ all lanes; double-click for the standard height")
+            .accessibilityLabel("Height of lane \(LaneStyle.number(lane))")
+    }
+
+    private func set(_ height: Double) {
+        session.setLaneHeight(height, lanes: NSEvent.modifierFlags.contains(.option) ? all : [lane])
+    }
+}
+
+/// The lane headers top to bottom, at the timeline's heights and scrolled as
+/// far, in whatever height the column offers.
 struct LaneRowsLayout: Layout {
-    let expanded: [Bool]
+    let heights: [CGFloat]
+    let scrollY: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         proposal.replacingUnspecifiedDimensions()
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        let heights = LaneGeometry.heights(total: Double(bounds.height), expanded: expanded)
-        var y = bounds.minY
+        var y = bounds.minY - scrollY
         for (index, subview) in subviews.enumerated() where index < heights.count {
-            let height = CGFloat(heights[index])
+            let height = heights[index]
             subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: height))
             y += height
         }

@@ -177,6 +177,9 @@ struct TimelineLayout: Equatable {
 
     let pixelsPerBeat: Double
     let scrollX: CGFloat
+    /// How far the lanes are scrolled up under the strips above them, which
+    /// stay where they are. Never further than there are lanes.
+    let scrollY: CGFloat
     let size: CGSize
     /// Which lane each row shows, top to bottom. A, B, C in a mix; the live
     /// set reorders them (see LiveSet.compacted). Everything that places a
@@ -186,29 +189,40 @@ struct TimelineLayout: Equatable {
     /// The lanes shown with a row per stem under each clip (LaneGeometry).
     let expanded: Set<Int>
     let tempoHeight: CGFloat
-    /// Each row's height, top to bottom. Worked out once: a curve asks for
-    /// its row at every other pixel.
-    private let heights: [CGFloat]
+    /// Each row's height, top to bottom (LaneGeometry.height). They do not
+    /// depend on the window's: what the lanes leave of it stays free.
+    let heights: [CGFloat]
 
-    init(pixelsPerBeat: Double, scrollX: CGFloat, size: CGSize, laneOrder: [Int] = Array(0..<Clip.defaultLanes),
+    init(pixelsPerBeat: Double, scrollX: CGFloat, scrollY: CGFloat = 0, size: CGSize, laneOrder: [Int], heights: [CGFloat],
          expanded: Set<Int> = [], tempoHeight: CGFloat = TimelineLayout.tempoOpenHeight) {
         self.pixelsPerBeat = pixelsPerBeat
         self.scrollX = scrollX
+        self.scrollY = scrollY
         self.size = size
+        self.heights = heights
         self.laneOrder = laneOrder
         self.expanded = expanded
         self.tempoHeight = tempoHeight
-        let top = Self.rulerHeight + Self.transitionHeight + tempoHeight
-        heights = LaneGeometry.heights(total: Double(size.height - top - Self.addLaneHeight),
-                                       expanded: laneOrder.map { expanded.contains($0) })
-            .map { CGFloat($0) }
     }
 
-    /// Where the clip lanes begin.
-    var lanesTop: CGFloat { Self.rulerHeight + Self.transitionHeight + tempoHeight }
+    static func lanesTop(tempoHeight: CGFloat) -> CGFloat { rulerHeight + transitionHeight + tempoHeight }
 
-    /// The strip under the last lane where "+ Lane" sits in the header.
+    /// Where the clip lanes begin: a lane scrolled further up is not seen.
+    var lanesTop: CGFloat { Self.lanesTop(tempoHeight: tempoHeight) }
+
+    /// What is seen of the lanes, and of the free room under them.
+    var lanesRect: CGRect {
+        CGRect(x: 0, y: lanesTop, width: size.width, height: max(0, size.height - lanesTop))
+    }
+
+    /// The lower edge of the last lane.
+    var lanesBottom: CGFloat { heights.reduce(lanesTop - scrollY, +) }
+
+    /// The row under the last lane where "+ Lane" sits in the header.
     static let addLaneHeight: CGFloat = 28
+
+    /// How high everything is that the lanes scroll over.
+    static func lanesContent(_ heights: [CGFloat]) -> CGFloat { heights.reduce(addLaneHeight, +) }
 
     var transitionRect: CGRect {
         CGRect(x: 0, y: Self.rulerHeight, width: size.width, height: Self.transitionHeight)
@@ -245,13 +259,13 @@ struct TimelineLayout: Equatable {
 
     func laneRect(_ lane: Int) -> CGRect {
         let row = laneOrder.firstIndex(of: lane) ?? lane
-        let top = heights.prefix(row).reduce(lanesTop, +)
+        let top = heights.prefix(row).reduce(lanesTop - scrollY, +)
         return CGRect(x: 0, y: top, width: size.width, height: row < heights.count ? heights[row] : 0)
     }
 
     func lane(atY y: CGFloat) -> Int? {
         guard y >= lanesTop else { return nil }
-        var top = lanesTop
+        var top = lanesTop - scrollY
         for (row, height) in heights.enumerated() {
             if y < top + height { return laneOrder[row] }
             top += height

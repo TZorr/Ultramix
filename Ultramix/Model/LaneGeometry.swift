@@ -2,51 +2,47 @@
 //  LaneGeometry.swift
 //  Ultramix
 //
-//  How the timeline's height is shared among its lanes, and how an expanded
-//  lane is shared among its rows: the clip's own on top, then one per stem.
+//  How high the timeline's lanes are, how an expanded lane is shared among
+//  its rows - the clip's own on top, then one per stem -, and how far the
+//  lanes scroll.
 //
-//  By weight, not by measured heights: a lane counts 1, an expanded one 3
-//  (its own row 1, each stem's a half), each held to a minimum, and what the
-//  minimums take comes out of the others. With nothing expanded every lane
-//  gets a third, as it always did. The timeline and the lane headers both
-//  work their rows out from this, so they cannot drift apart - the headers
-//  must not be given heights measured from the timeline (see LaneHeaders).
+//  Every lane has a height of its own, set by dragging the lower edge of its
+//  header, whatever the window's: the lanes begin at the top, what they leave
+//  stays free, and what does not fit is scrolled to. An expanded lane keeps
+//  the clip's row as high as it was and gets a row half as high per stem.
 //
-//  The timeline does not scroll vertically - the wheel's vertical travel is
-//  its zoom - so three expanded lanes in a small window are tight; below
-//  the minimums the lanes run past the bottom, as one did before.
+//  The timeline and the lane headers both work their rows out from these
+//  heights, so they cannot drift apart - and the headers are never given
+//  heights measured from the timeline (see LaneHeaders).
 //
 
 import Foundation
 
 nonisolated enum LaneGeometry {
-    static let laneWeight = 1.0
+    /// An expanded lane against its own row: one for the clip, a half for
+    /// each stem.
     static let expandedWeight = 3.0
     static let minimumLane = 44.0
+    static let maximumLane = 480.0
+    /// A lane nobody has given a height.
+    static let standardLane = 150.0
     /// A stem row is never thinner than this; the clip's row gets what the
     /// four leave, and never less than a collapsed lane's minimum.
     static let minimumStemRow = 18.0
-    static var minimumExpanded: Double { minimumLane + Double(Stem.allCases.count) * minimumStemRow }
 
-    /// Each lane's height, in the order given, sharing `total`.
-    static func heights(total: Double, expanded: [Bool]) -> [Double] {
-        let weights = expanded.map { $0 ? expandedWeight : laneWeight }
-        let minimums = expanded.map { $0 ? minimumExpanded : minimumLane }
-        var fixed = [Double?](repeating: nil, count: expanded.count)
-        // Whichever lane its share leaves under its minimum gets the
-        // minimum, and the rest is shared again among the others.
-        while true {
-            let free = expanded.indices.filter { fixed[$0] == nil }
-            guard !free.isEmpty else { break }
-            let left = total - fixed.compactMap { $0 }.reduce(0, +)
-            let weight = free.reduce(0) { $0 + weights[$1] }
-            let short = free.filter { left * weights[$0] / weight < minimums[$0] }
-            if short.isEmpty {
-                return expanded.indices.map { fixed[$0] ?? left * weights[$0] / weight }
-            }
-            for i in short { fixed[i] = minimums[i] }
-        }
-        return fixed.map { $0 ?? 0 }
+    /// A lane's own row within what it may be.
+    static func held(_ own: Double) -> Double {
+        own.isFinite ? min(max(own, minimumLane), maximumLane) : standardLane
+    }
+
+    /// How high a lane is drawn, with its own row as high as `own`.
+    static func height(own: Double, expanded: Bool) -> Double {
+        held(own) * (expanded ? expandedWeight : 1)
+    }
+
+    /// The other way round: the own row of a lane dragged to `height`.
+    static func own(height: Double, expanded: Bool) -> Double {
+        held(height / (expanded ? expandedWeight : 1))
     }
 
     /// An expanded lane of `height`: the clip's row and each stem row's,
@@ -58,5 +54,26 @@ nonisolated enum LaneGeometry {
         var stem = height * 0.5 / expandedWeight
         if height - stems * stem < minimumLane { stem = max(minimumStemRow, (height - minimumLane) / stems) }
         return (height - stems * stem, stem)
+    }
+
+    // MARK: - Scrolling
+
+    /// A scroll position the lanes can have: never past the last of them.
+    static func scroll(_ offset: Double, content: Double, view: Double) -> Double {
+        min(max(0, content - view), max(0, offset))
+    }
+
+    /// The scroll position nearest to `offset` that has a lane in sight; its
+    /// top, where it is higher than the view.
+    static func scroll(_ offset: Double, showing top: Double, height: Double, content: Double, view: Double) -> Double {
+        let wanted = min(top, max(offset, top + height - view))
+        return scroll(wanted, content: content, view: view)
+    }
+
+    /// How far the lanes scroll with each step of a clip dragged out of them
+    /// at the top or the bottom - faster the further out; 0 inside.
+    static func edgeStep(y: Double, top: Double, bottom: Double) -> Double {
+        let out = y < top ? y - top : y > bottom ? y - bottom : 0
+        return out == 0 ? 0 : (out < 0 ? -1 : 1) * min(14, 2 + abs(out) / 5)
     }
 }
