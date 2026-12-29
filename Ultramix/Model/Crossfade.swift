@@ -152,7 +152,7 @@ nonisolated extension MixDocument {
     /// Replaces a clip's points of `kind` over `start…end` (clip-local) with
     /// `value`, or - with no value - clears them, keeping the curve on either
     /// side.
-    private func write(_ kind: AutomationKind, into automation: inout ClipAutomation, from start: Double,
+    func write(_ kind: AutomationKind, into automation: inout ClipAutomation, from start: Double,
                        to end: Double, full: Double, value: ((Double) -> Double)?) {
         let existing = automation.nodes(kind)
         guard value != nil || !existing.isEmpty else { return }

@@ -312,7 +312,7 @@ nonisolated extension MixDocument {
         if !outgoing.locked {
             writeFadeOut(index: last.index, start: start, end: end)
         }
-        clip.automation.setNodes(.volume, Self.fadeIn(from: Double(draft.leadBeats), beats: beatmix.beats))
+        clip.automation.setNodes(.volume, Self.fadeIn(from: Double(draft.leadBeats), beats: Double(beatmix.beats)))
         clip.automation.transitions = [Self.handoverMark(lead: draft.leadBeats, beats: beatmix.beats)]
         if stepTempo { clip.rampStartBeat = clip.tempoAnchorBeat - 1 }
         clips.append(clip)
@@ -499,7 +499,7 @@ nonisolated extension MixDocument {
         if !outgoing.locked, let index = result.index(of: outgoing.id) {
             result.writeFadeOut(index: index, start: start, end: end)
         }
-        clip.automation.setNodes(.volume, Self.fadeIn(from: Double(draft.leadBeats), beats: beatmix.beats))
+        clip.automation.setNodes(.volume, Self.fadeIn(from: Double(draft.leadBeats), beats: Double(beatmix.beats)))
         clip.automation.transitions = [Self.handoverMark(lead: draft.leadBeats, beats: beatmix.beats)]
         result.clips.append(clip)
 
@@ -533,22 +533,49 @@ nonisolated extension MixDocument {
         let existing = clips[index].automation.volume
         let reference = AutomationCurve(kind: .volume, automation: clips[index].automation).value(at: localStart)
         let full = reference <= Automation.silenceDB + 0.5 ? Automation.defaultVolumeDB : reference
-        clips[index].automation.setNodes(.volume, existing.filter { $0.beat < localStart - 1e-9 } + [
-            AutomationNode(beat: localStart, value: full),
-            AutomationNode(beat: localEnd, value: Self.dipped(full)),
-            AutomationNode(beat: localEnd, value: Automation.silenceDB),
-        ])
+        clips[index].automation.setNodes(.volume, existing.filter { $0.beat < localStart - 1e-9 }
+                                         + Self.fadeOut(from: localStart, to: localEnd, level: full))
+    }
+
+    /// One clip's side of a beatmix's handover over `start…end` (timeline
+    /// beats), for a bar that is moved: the same three points `addClip`
+    /// writes, in place of what is in the range. What is drawn on either side
+    /// stays. `level` is how loud the record is beside the handover; nil
+    /// takes what is drawn there. A locked clip is left alone.
+    mutating func writeHandover(clip id: UUID, from start: Double, to end: Double, level: Double?, incoming: Bool) {
+        guard let i = editable(id) else { return }
+        let anchor = Double(clips[i].anchorBeat)
+        let (localStart, localEnd) = (start - anchor, end - anchor)
+        let drawn = level ?? AutomationCurve(kind: .volume, automation: clips[i].automation)
+            .value(at: incoming ? localEnd : localStart)
+        let full = drawn <= Automation.silenceDB + 0.5 ? Automation.defaultVolumeDB : drawn
+        // The bar owns its range: a filter or pan in it goes, as under a style.
+        for kind in AutomationKind.allCases where kind != .volume {
+            write(kind, into: &clips[i].automation, from: localStart, to: localEnd, full: full, value: nil)
+        }
+        let outside = clips[i].automation.volume.filter { $0.beat < localStart - 1e-9 || $0.beat > localEnd + 1e-9 }
+        let points = incoming
+            ? Self.fadeIn(from: localStart, beats: localEnd - localStart, level: full)
+            : Self.fadeOut(from: localStart, to: localEnd, level: full)
+        clips[i].automation.setNodes(.volume, outside.filter { $0.beat < localStart } + points
+                                     + outside.filter { $0.beat > localEnd })
+    }
+
+    /// The outgoing clip's three points: its level, down by the dip, cut.
+    private static func fadeOut(from start: Double, to end: Double, level: Double) -> [AutomationNode] {
+        [AutomationNode(beat: start, value: level),
+         AutomationNode(beat: end, value: dipped(level)),
+         AutomationNode(beat: end, value: Automation.silenceDB)]
     }
 
     /// The incoming clip's side, in its own beats: in at the dip, up to the
     /// lane's resting level. `from` is where its sound begins - bar one,
     /// beat 0, for a record; the start of the loop for a loop.
-    static func fadeIn(from: Double = 0, beats: Int) -> [AutomationNode] {
-        let level = Automation.defaultVolumeDB
-        return [
+    static func fadeIn(from: Double = 0, beats: Double, level: Double = Automation.defaultVolumeDB) -> [AutomationNode] {
+        [
             AutomationNode(beat: from, value: Automation.silenceDB),
             AutomationNode(beat: from, value: dipped(level)),
-            AutomationNode(beat: from + Double(beats), value: level),
+            AutomationNode(beat: from + beats, value: level),
         ]
     }
 

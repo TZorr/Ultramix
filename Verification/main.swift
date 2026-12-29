@@ -2863,9 +2863,9 @@ section("transition moves: a custom bar") {
     check(clipCurve(doc, lane: 1, .lowPass)(220) == 1 && clipCurve(doc, lane: 0, .pan)(220) == 0,
           "the kinds a side does not move stay at rest")
 
-    let moved = try! doc.moveMark(ref, from: 212, to: 232, currentStyle: .tape, grids: grids)
+    let moved = try! doc.moveMark(ref, from: 212, to: 232, grids: grids)
     mark = doc.placedMarks(grids).first
-    check(mark?.ref == moved && mark?.custom == custom, "moved, it keeps its moves - not the current style")
+    check(mark?.ref == moved && mark?.custom == custom, "moved, it keeps its moves")
     check(near(clipCurve(doc, lane: 0, .lowPass)(232), 0.15, 1e-9), "and writes them over the new range")
 
     let back = try! MixDocument.load(from: try! doc.fileData())
@@ -2888,7 +2888,7 @@ section("transition marks: moving rewrites the style, deleting clears the range"
     try! doc.addClip(trackID: trackA, grid: testGrid, lane: 0, startBeat: 0, grids: grids)
     try! doc.addClip(trackID: trackB, grid: gridB, lane: 1, startBeat: 200, grids: grids)
     let ref = try! doc.addMark(from: 210, to: 230, style: .soft, grids: grids)
-    let moved = try! doc.moveMark(ref, from: 214, to: 234, currentStyle: .crossfade, grids: grids)
+    let moved = try! doc.moveMark(ref, from: 214, to: 234, grids: grids)
     let marks = doc.placedMarks(grids)
     check(marks.count == 1 && marks[0].ref == moved && marks[0].start == 214 && marks[0].end == 234
           && marks[0].style == .soft, "the bar moved and kept its style: \(marks)")
@@ -2899,7 +2899,7 @@ section("transition marks: moving rewrites the style, deleting clears the range"
     check(into(214) == Automation.silenceDB && near(into(234), Automation.defaultVolumeDB, 1e-9)
           && out(234) == Automation.silenceDB, "the style is written over the new range")
     let before = doc
-    check((try? doc.moveMark(moved, from: 300, to: 320, currentStyle: .soft, grids: grids)) == nil && doc == before,
+    check((try? doc.moveMark(moved, from: 300, to: 320, grids: grids)) == nil && doc == before,
           "a bar cannot leave the overlap")
     try! doc.applyStyle(.tape, toMark: moved, grids: grids)
     check(doc.placedMarks(grids).first?.style == .tape && clipCurve(doc, lane: 0, .lowPass)(234) < 1,
@@ -2932,6 +2932,67 @@ section("transition marks: moving rewrites the style, deleting clears the range"
     if let after = doc.clips[0].automation.gestures.last {
         check(after.value(at: 241 - anchorA) == wave.value(at: 241 - anchorA), "and keeps its rhythm after it")
     }
+}
+
+section("transition marks: a beatmix stays a beatmix when its bar is moved") {
+    var doc = MixDocument(laneCount: 3)
+    try! doc.addClip(trackID: trackA, grid: testGrid, lane: 0, startBeat: 0, grids: grids)   // 2…242, anchor 4
+    try! doc.addClip(trackID: trackB, grid: gridB, beatmix: .beats8, grids: grids)          // bar one on 232
+    let made = doc
+    func points(_ doc: MixDocument, _ i: Int) -> [[Double]] {
+        doc.clips[i].automation.volume.map { [$0.beat + Double(doc.clips[i].anchorBeat), $0.value] }
+    }
+    let silence = Automation.silenceDB
+    let ref = doc.placedMarks(grids)[0].ref
+    check(points(doc, 0) == [[232, -4], [240, -10], [240, silence]] && points(doc, 1) == [[232, silence], [232, -10], [240, -4]],
+          "as the beatmix wrote it: \(points(doc, 0)), \(points(doc, 1))")
+
+    // Written again where it is, it is the very same.
+    try! doc.moveMark(ref, from: 232, to: 240, grids: grids)
+    check(doc == made, "in its place nothing changes")
+    try! doc.moveMark(ref, from: 233, to: 241, grids: grids)
+    var mark = doc.placedMarks(grids)[0]
+    check(mark.choice == nil && mark.title == "Beatmix" && mark.start == 233 && mark.end == 241, "still a beatmix: \(mark)")
+    check(points(doc, 0) == [[233, -4], [241, -10], [241, silence]] && points(doc, 1) == [[233, silence], [233, -10], [241, -4]],
+          "its three points a beat on, none left behind: \(points(doc, 0)), \(points(doc, 1))")
+    check(clipCurve(doc, lane: 1, .volume)(232.5) == silence, "the incoming record silent until there")
+    try! doc.moveMark(ref, from: 232, to: 240, grids: grids)
+    check(doc == made, "and back: the same mix")
+    try! doc.moveMark(ref, from: 236, to: 240, grids: grids)
+    mark = doc.placedMarks(grids)[0]
+    check(mark.choice == nil && points(doc, 0) == [[236, -4], [240, -10], [240, silence]], "an end dragged: shorter, the same shape")
+
+    // Levels drawn by hand go along, on both records; there and back is exact.
+    doc = made
+    doc.clips[0].automation.setNodes(.volume, [AutomationNode(beat: 10, value: -8), AutomationNode(beat: 228, value: -2),
+                                               AutomationNode(beat: 236, value: -8), AutomationNode(beat: 236, value: silence)])
+    doc.clips[1].automation.setNodes(.volume, [AutomationNode(beat: 0, value: silence), AutomationNode(beat: 0, value: -6),
+                                               AutomationNode(beat: 8, value: 0), AutomationNode(beat: 60, value: -3)])
+    let drawn = doc
+    for step in [1.0, 2, 1, 0] { try! doc.moveMark(ref, from: 232 + step, to: 240 + step, grids: grids) }
+    check(doc == drawn, "dragged about and back: nothing drifts")
+    try! doc.moveMark(ref, from: 234, to: 242, grids: grids)
+    check(points(doc, 0) == [[14, -8], [234, -2], [242, -8], [242, silence]], "outgoing at its level: \(points(doc, 0))")
+    check(points(doc, 1) == [[234, silence], [234, -6], [242, 0], [292, -3]], "incoming up to its own: \(points(doc, 1))")
+
+    // A locked record keeps its points; the other's move.
+    doc = made
+    doc.setLocked(doc.clips[0].id, true)
+    try! doc.moveMark(ref, from: 233, to: 241, grids: grids)
+    check(points(doc, 0) == points(made, 0) && points(doc, 1)[0] == [233, silence], "a locked record is left alone")
+
+    // A filter in the bar's range goes with a move, as under a style.
+    doc = made
+    doc.clips[1].automation.setNodes(.lowPass, [AutomationNode(beat: 4, value: 0.3), AutomationNode(beat: 40, value: 0.8)])
+    try! doc.moveMark(ref, from: 233, to: 241, grids: grids)
+    check(!doc.clips[1].automation.lowPass.contains { $0.beat == 4 } && doc.clips[1].automation.lowPass.contains { $0.beat == 40 },
+          "the range is the bar's, what is outside is not")
+
+    // A style still takes its place, and is then what moves.
+    doc = made
+    try! doc.applyStyle(.soft, toMark: ref, grids: grids)
+    try! doc.moveMark(ref, from: 233, to: 241, grids: grids)
+    check(doc.placedMarks(grids)[0].style == .soft, "a style chosen for it stays, too")
 }
 
 section("transition marks: split, ⌥⌫ and the file") {

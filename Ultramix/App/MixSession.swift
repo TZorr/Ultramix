@@ -662,10 +662,9 @@ final class MixSession {
         guard let ref = selectedMark, let mark = document.placedMarks(grids).first(where: { $0.ref == ref }) else { return }
         let start = mark.start + Double(beats)
         guard start >= 0 else { return }
-        let style = transitionStyle
         var moved: MarkRef?
         perform(quiet: true) {
-            moved = try $0.moveMark(ref, from: start, to: mark.end + Double(beats), currentStyle: style, grids: grids)
+            moved = try $0.moveMark(ref, from: start, to: mark.end + Double(beats), grids: grids)
         }
         if let moved { selectedMark = moved }
     }
@@ -753,11 +752,10 @@ final class MixSession {
     /// drag is. Returns where the bar is now; nil when this step was refused
     /// and the bar stayed where it was.
     func moveMark(_ ref: MarkRef, from start: Double, to end: Double) -> MarkRef? {
-        let style = transitionStyle
         let grids = grids
         var moved: MarkRef?
         perform(undoable: false, quiet: true) {
-            moved = try $0.moveMark(ref, from: start, to: end, currentStyle: style, grids: grids)
+            moved = try $0.moveMark(ref, from: start, to: end, grids: grids)
         }
         if let moved, selectedMark == ref { selectedMark = moved }
         return moved

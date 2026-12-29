@@ -265,8 +265,7 @@ struct TransitionInspector: View {
     private func move(_ mark: PlacedMark, start: Double, end: Double) {
         var trial = session.document
         do {
-            try trial.moveMark(mark.ref, from: start, to: end, currentStyle: session.transitionStyle,
-                               grids: session.grids)
+            try trial.moveMark(mark.ref, from: start, to: end, grids: session.grids)
         } catch {
             session.message = error.localizedDescription
             return

@@ -26,7 +26,7 @@ nonisolated struct TransitionMark: Identifiable, Codable, Sendable, Equatable {
     var start: Double
     var end: Double
     /// The style written there. Nil for a beatmix's handover, which is no
-    /// style; moving one writes the current style.
+    /// style; moving one writes the handover again.
     var style: TransitionStyle?
     /// Moves chosen one by one in the inspector, in place of a style. A
     /// build that does not know them reads the bar as a handover; the points
@@ -176,12 +176,11 @@ nonisolated extension MixDocument {
     }
 
     /// Moves a mark to `start…end`: the points of its old range go, its
-    /// style - the current one, for a beatmix's - is written over the new.
-    /// Returns where the mark is now, which is another clip when the new
-    /// range belongs to another transition.
+    /// style - or a beatmix's handover - is written over the new. Returns
+    /// where the mark is now, which is another clip when the new range
+    /// belongs to another transition.
     @discardableResult
-    mutating func moveMark(_ ref: MarkRef, from a: Double, to b: Double, currentStyle: TransitionStyle,
-                           grids: GridLookup) throws -> MarkRef {
+    mutating func moveMark(_ ref: MarkRef, from a: Double, to b: Double, grids: GridLookup) throws -> MarkRef {
         let (start, end) = (min(a, b), max(a, b))
         guard let (i, k) = locate(ref) else { throw EditError("That transition is gone.") }
         guard !clips[i].locked else { throw EditError("The clip is locked.") }
@@ -194,11 +193,20 @@ nonisolated extension MixDocument {
         let mark = clips[i].automation.transitions[k]
         let anchor = Double(clips[i].anchorBeat)
         let (oldStart, oldEnd) = (anchor + mark.start, anchor + mark.end)
-        if let old = self.transition(over: oldStart, oldEnd, grids: grids) {
+        let old = self.transition(over: oldStart, oldEnd, grids: grids)
+        // How loud the two records are beside a handover, before it goes: by
+        // hand or not, that is theirs and moves along.
+        let levels = (outgoing: old?.outgoing == transition.outgoing ? volume(ofClip: transition.outgoing, at: oldStart) : nil,
+                      incoming: old?.incoming == transition.incoming ? volume(ofClip: transition.incoming, at: oldEnd) : nil)
+        if let old {
             for id in [old.outgoing, old.incoming] { clearAutomation(clip: id, from: oldStart, to: oldEnd) }
         }
-        let choice = mark.choice ?? .preset(currentStyle)
-        write(choice, transition, from: start, to: end)
+        if let choice = mark.choice {
+            write(choice, transition, from: start, to: end)
+        } else {
+            writeHandover(clip: transition.outgoing, from: start, to: end, level: levels.outgoing, incoming: false)
+            writeHandover(clip: transition.incoming, from: start, to: end, level: levels.incoming, incoming: true)
+        }
 
         clips[i].automation.transitions.remove(at: k)
         guard let owner = editable(transition.incoming) ?? editable(transition.outgoing) else {
@@ -206,7 +214,7 @@ nonisolated extension MixDocument {
         }
         let ownerAnchor = Double(clips[owner].anchorBeat)
         clips[owner].automation.transitions.append(
-            TransitionMark(id: mark.id, start: start - ownerAnchor, end: end - ownerAnchor, choice: choice))
+            TransitionMark(id: mark.id, start: start - ownerAnchor, end: end - ownerAnchor, choice: mark.choice))
         return MarkRef(clip: clips[owner].id, id: mark.id)
     }
 
@@ -229,8 +237,7 @@ nonisolated extension MixDocument {
             clips[i].automation.transitions[k].style = nil
             clips[i].automation.transitions[k].custom = moves
         }
-        let current: TransitionStyle = if case .preset(let style) = choice { style } else { .crossfade }
-        try moveMark(ref, from: anchor + mark.start, to: anchor + mark.end, currentStyle: current, grids: grids)
+        try moveMark(ref, from: anchor + mark.start, to: anchor + mark.end, grids: grids)
     }
 
     /// Deletes a mark, and with it every point and movement inside its
@@ -270,6 +277,12 @@ nonisolated extension MixDocument {
         guard let i = index(of: ref.clip),
               let k = clips[i].automation.transitions.firstIndex(where: { $0.id == ref.id }) else { return nil }
         return (i, k)
+    }
+
+    /// The volume drawn on a clip at a timeline beat.
+    private func volume(ofClip id: UUID, at beat: Double) -> Double? {
+        guard let i = index(of: id) else { return nil }
+        return AutomationCurve(kind: .volume, automation: clips[i].automation).value(at: beat - Double(clips[i].anchorBeat))
     }
 
     /// Both sides of a transition, written over `start…end`.
