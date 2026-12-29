@@ -13,7 +13,7 @@ A native macOS DJ mix editor: build a complete mix on a beat-based timeline
 before the party, hear every transition while you shape it, and bounce the
 finished set to WAV or MP3.
 
-![Ultramix 1.12.0: the library sidebar with the search field, the tempo range, playlists and the Apple Music playlists above the songs; at its foot the insert button in the accent colour, its options open with the positions At Playhead, At Next Cue Point, After Selected Clip, At End of Mix and At End, Without Points, and the mix lengths 4 to 64; beside it the inspector for a beatmix from lane 1 to lane 2, with a picture of the handover, the moves of volume, LPF, HPF and pan, and its range in bars; on the timeline two songs mixed into each other, each with its name on a strip in the lane's colour, lane 1 expanded into rows for drums, bass, vocals and other, with VOL and LPF labels on the clips and the tempo curve above](screenshot.png)
+![The Ultramix window: the library sidebar with the search field, the tempo range and the playlists above the songs; at its foot the insert button in the accent colour, its options open with the positions At Playhead, At Next Cue Point, After Selected Clip, At End of Mix and At End, Without Points, and the mix lengths 4 to 64; beside it the inspector for the bass stem of a clip, with a picture of the Air Fade transition, tempo, level, key and grid; on the timeline two songs mixed into each other, lane 1 expanded into rows for drums, bass, vocals and other with the bass muted, and the tempo locked at 123.58 BPM; below it the beatgrid editor with the waveform of a third song, its bars numbered, and a green bar that shows how well the grid fits](screenshot.png)
 
 Swift, SwiftUI and AVFoundation, Apple Silicon only.
 
