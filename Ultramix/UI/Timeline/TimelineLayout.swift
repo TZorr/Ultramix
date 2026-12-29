@@ -80,7 +80,9 @@ enum LaneStyle {
 struct TimelineLayout: Equatable {
     static let rulerHeight: CGFloat = 26
     /// The strip of transition bars, between the ruler and the tempo lane.
-    static let transitionHeight: CGFloat = 18
+    static let transitionHeight: CGFloat = 36
+    /// Free above and below a bar in its strip.
+    static let transitionInset: CGFloat = 4
     /// The tempo lane open, and folded down to a strip that still shows
     /// the curve and its points.
     static let tempoOpenHeight: CGFloat = 110
@@ -138,9 +140,28 @@ struct TimelineLayout: Equatable {
 
     /// A transition bar's box in the strip.
     func rect(for mark: PlacedMark) -> CGRect {
-        let strip = transitionRect.insetBy(dx: 0, dy: 3)
+        let strip = transitionRect.insetBy(dx: 0, dy: Self.transitionInset)
         return CGRect(x: x(mark.start), y: strip.minY, width: CGFloat((mark.end - mark.start) * pixelsPerBeat),
                       height: strip.height)
+    }
+
+    /// The part of a transition bar that is in view.
+    func visibleRect(for mark: PlacedMark) -> CGRect {
+        let bar = rect(for: mark)
+        let left = min(max(bar.minX, 0), size.width)
+        let right = max(min(bar.maxX, size.width), left)
+        return CGRect(x: left, y: bar.minY, width: right - left, height: bar.height)
+    }
+
+    /// The ⌄ button at the right of a transition bar, clear of the end that
+    /// is dragged. It stays in view while the bar runs out of it. Nil on a
+    /// bar too narrow for it, which leaves the right-click.
+    func menuButton(for mark: PlacedMark) -> CGRect? {
+        let bar = visibleRect(for: mark)
+        let margin: CGFloat = 7
+        let width = min(22, bar.width - 2 * margin)
+        guard width >= 14 else { return nil }
+        return CGRect(x: bar.maxX - margin - width, y: bar.midY - 9, width: width, height: 18)
     }
 
     func laneRect(_ lane: Int) -> CGRect {

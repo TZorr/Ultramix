@@ -115,6 +115,9 @@ struct TimelineSnapshot {
     var marks: [PlacedMark]
     var selectedMark: MarkRef?
     var draftMark: ClosedRange<Double>?
+    /// Which two lanes each bar leads between, for the picture on it. Only
+    /// for the backdrop, which draws the bars.
+    var markLanes: [MarkRef: (outgoing: Int, incoming: Int)] = [:]
 
     /// - Parameter curves: false for the backdrop, which draws none. It then
     ///   goes by the mix's outline, which a dragged point leaves as it is.
@@ -162,6 +165,13 @@ struct TimelineSnapshot {
         }
         self.curves = curves
         self.partCurves = partCurves
+        if !withCurves, !marks.isEmpty {
+            let transitions = document.transitions(grids)
+            for mark in marks {
+                guard let found = MixDocument.transition(over: mark.start, mark.end, among: transitions) else { continue }
+                markLanes[mark.ref] = (found.outgoingLane, found.incomingLane)
+            }
+        }
         let outOfRange = session.outOfRange
         for clip in document.clips {
             guard let track = library.track(clip.trackID), let grid = track.grid else { continue }
@@ -329,8 +339,9 @@ enum TimelineDrawing {
 
     // MARK: - Transition bars
 
-    /// The strip under the ruler: a bar per transition, named by its style
-    /// where there is room, the picked one stronger, grips at both ends.
+    /// The strip under the ruler: a bar per transition, with a picture of its
+    /// fade and its style's name where there is room, the ⌄ button that opens
+    /// its panel, the picked one stronger, grips at both ends.
     private static func transitionStrip(_ context: inout GraphicsContext, _ size: CGSize,
                                         _ snapshot: TimelineSnapshot, _ layout: TimelineLayout) {
         let accent = snapshot.accent
@@ -338,28 +349,75 @@ enum TimelineDrawing {
             let rect = layout.rect(for: mark)
             guard rect.maxX >= 0, rect.minX <= size.width else { continue }
             let picked = mark.ref == snapshot.selectedMark
-            let shape = Path(roundedRect: rect, cornerRadius: 3)
+            let shape = Path(roundedRect: rect, cornerRadius: 5)
             // Neutral until picked: the accent marks what is selected, and a
             // strip of accent bars said nothing about any of them.
             let tone = picked ? accent : Color.primary
-            context.fill(shape, with: .color(tone.opacity(mark.locked ? 0.08 : picked ? 0.55 : 0.16)))
+            context.fill(shape, with: .color(tone.opacity(mark.locked ? 0.10 : picked ? 0.55 : 0.20)))
             context.stroke(shape, with: .color(tone.opacity(mark.locked ? 0.25 : picked ? 1 : 0.45)),
                            lineWidth: picked ? 1.5 : 1)
             if !mark.locked && rect.width > 14 {
                 var grips = Path()
                 for x in [rect.minX + 3, rect.maxX - 3] {
-                    grips.move(to: CGPoint(x: x, y: rect.minY + 3))
-                    grips.addLine(to: CGPoint(x: x, y: rect.maxY - 3))
+                    grips.move(to: CGPoint(x: x, y: rect.minY + 7))
+                    grips.addLine(to: CGPoint(x: x, y: rect.maxY - 7))
                 }
                 context.stroke(grips, with: .color(Color.primary.opacity(0.5)), lineWidth: 1)
             }
             let title = context.resolve((mark.locked ? Text("\(Image(systemName: "lock.fill")) \(mark.title)") : Text(mark.title))
-                .font(.system(size: 10, weight: .medium)).foregroundStyle(Color.primary.opacity(0.85)))
-            let titleSize = title.measure(in: CGSize(width: 400, height: rect.height))
-            let left = max(rect.minX, 0) + 8
-            if min(rect.maxX, size.width) - left - 8 >= titleSize.width {
+                .font(.system(size: 12, weight: .semibold)).foregroundStyle(Color.primary.opacity(mark.locked ? 0.6 : 0.95)))
+            let titleWidth = title.measure(in: CGSize(width: 400, height: rect.height)).width
+            let visible = layout.visibleRect(for: mark)
+            let button = layout.menuButton(for: mark)
+            var left = visible.minX + 9
+            let room = (button?.minX ?? visible.maxX) - 7 - left
+            // Picture and name; the name alone; or, for a short bar with a
+            // long name, the picture alone.
+            let picture = CGSize(width: 34, height: rect.height - 10)
+            if room >= picture.width + 7 + titleWidth || (room < titleWidth && room >= picture.width) {
+                let lanes = snapshot.markLanes[mark.ref]
+                fade(&context, CGRect(x: left, y: rect.midY - picture.height / 2, width: picture.width, height: picture.height),
+                     mark.choice?.moves ?? TransitionStyle.crossfade.moves,
+                     outgoing: lanes.map { snapshot.laneColors[$0.outgoing] } ?? Color(white: 0.45),
+                     incoming: lanes.map { snapshot.laneColors[$0.incoming] } ?? Color(white: 0.6),
+                     opacity: mark.locked ? 0.5 : 1)
+                left += picture.width + 7
+            }
+            if room >= titleWidth {
                 context.draw(title, at: CGPoint(x: left, y: rect.midY), anchor: .leading)
             }
+            if let button {
+                context.fill(Path(roundedRect: button, cornerRadius: 5),
+                             with: .color(Color.primary.opacity(mark.locked ? 0.08 : 0.18)))
+                context.draw(Text(Image(systemName: "chevron.down")).font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(Color.primary.opacity(mark.locked ? 0.5 : 0.95)),
+                             at: CGPoint(x: button.midX, y: button.midY))
+            }
+        }
+    }
+
+    /// The two records of a transition, small: each in its lane's colour and
+    /// as high as it is loud - the inspector's preview without its lines.
+    private static func fade(_ context: inout GraphicsContext, _ box: CGRect, _ moves: TransitionMoves,
+                             outgoing: Color, incoming: Color, opacity: Double) {
+        var inner = context
+        inner.clip(to: Path(roundedRect: box, cornerRadius: 3))
+        inner.opacity = opacity
+        inner.fill(Path(box), with: .color(.black.opacity(0.45)))
+        let steps = 16
+        for side in [false, true] {
+            let volume = side ? moves.incoming.volume : moves.outgoing.volume
+            var area = Path()
+            area.move(to: CGPoint(x: box.minX, y: box.maxY))
+            for step in 0...steps {
+                let t = Double(step) / Double(steps)
+                let gain = min(max(volume.value(t, incoming: side) ?? 1, 0), 1)
+                area.addLine(to: CGPoint(x: box.minX + box.width * CGFloat(t),
+                                         y: box.maxY - (box.height - 2) * CGFloat(gain)))
+            }
+            area.addLine(to: CGPoint(x: box.maxX, y: box.maxY))
+            area.closeSubpath()
+            inner.fill(area, with: .color((side ? incoming : outgoing).opacity(side ? 0.8 : 0.9)))
         }
     }
 
@@ -367,11 +425,11 @@ enum TimelineDrawing {
     private static func draftBar(_ context: inout GraphicsContext, _ snapshot: TimelineSnapshot, _ layout: TimelineLayout) {
         if let draft = snapshot.draftMark {
             let accent = snapshot.accent
-            let strip = layout.transitionRect.insetBy(dx: 0, dy: 3)
+            let strip = layout.transitionRect.insetBy(dx: 0, dy: TimelineLayout.transitionInset)
             let rect = CGRect(x: layout.x(draft.lowerBound), y: strip.minY,
                               width: CGFloat((draft.upperBound - draft.lowerBound) * layout.pixelsPerBeat),
                               height: strip.height)
-            let shape = Path(roundedRect: rect, cornerRadius: 3)
+            let shape = Path(roundedRect: rect, cornerRadius: 5)
             context.fill(shape, with: .color(accent.opacity(0.2)))
             context.stroke(shape, with: .color(accent), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
         }

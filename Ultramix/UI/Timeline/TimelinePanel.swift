@@ -8,8 +8,8 @@
 //  covers what is on screen.
 //
 //  Every pointer interaction is one DragGesture that decides, when it starts,
-//  what it has hold of: the ruler (scrub), a transition bar (an end, or the
-//  whole; in empty strip a new one), a tempo point (up and down for the
+//  what it has hold of: the ruler (scrub), a transition bar (its ⌄ button, an
+//  end, or the whole; in empty strip a new one), a tempo point (up and down for the
 //  tempo, ⌥ for its position), a clip edge (trim, or extend a loop), a clip
 //  body (move, with everything else selected, across lanes too), an automation
 //  node, or empty lane. The decision is made once, from where the pointer went
@@ -57,8 +57,15 @@ struct TimelinePanel: View {
     @State private var marquee: CGRect?
     /// A transition bar being drawn in the strip, in timeline beats.
     @State private var draftMark: ClosedRange<Double>?
-    /// The bar under the pointer, for the right-click menu.
+    /// The bar under the pointer, for the right-click.
     @State private var hoveredMark: MarkRef?
+    /// The bar whose ⌄ button is under the pointer.
+    @State private var hoveredMenu: MarkRef?
+    /// The bar whose panel is open (TransitionPanel), and the one whose panel
+    /// closed last: a press on the ⌄ closes an open panel before the timeline
+    /// hears of the press, and must not open it again.
+    @State private var menuMark: MarkRef?
+    @State private var menuClosed: (ref: MarkRef, time: Date)?
     /// The clip under the pointer, for the context menu.
     @State private var hoveredClip: UUID?
     /// The stem row under the pointer, in an expanded lane.
@@ -129,6 +136,9 @@ struct TimelinePanel: View {
         case markEdge(ref: MarkRef, edge: ClipEdge, fixed: Double, started: Bool)
         /// Dragging a whole bar, held `grab` beats from its start.
         case markMove(ref: MarkRef, grab: Double, length: Double, started: Bool)
+        /// Pressed on a bar's ⌄ button: let go there, its panel opens - or
+        /// closes, if it was open when the press came.
+        case markMenu(ref: MarkRef, opens: Bool)
         /// Pressed in empty lane with the clip tool: a click seeks there, a
         /// drag does nothing - no rectangle, no scrolling.
         case emptyLane
@@ -212,6 +222,9 @@ struct TimelinePanel: View {
                 .onChange(of: session.liveShift) { old, new in
                     scrollPosition.scrollTo(x: max(0, scrollX - CGFloat(Double(new - old) * pixelsPerBeat)))
                 }
+                // Over the scroll view, not in it: `layout` already has
+                // everything where it is seen.
+                .overlay(alignment: .topLeading) { markMenus(layout, snapshot) }
             }
             Divider()
             TimelineScrollbar(
@@ -234,8 +247,7 @@ struct TimelinePanel: View {
                 switch event.type {
                 case .keyDown: return commandKey(event)
                 case .rightMouseDown, .leftMouseDown:
-                    if Self.opensMenu(event) { pickForMenu(event) }
-                    return event
+                    return Self.opensMenu(event) && pickForMenu(event) ? nil : event
                 default: return wheelZoom(event)
                 }
             }
@@ -254,6 +266,10 @@ struct TimelinePanel: View {
             // A held key does it once, unless holding it means going on.
             guard press.phase == .down || action.repeats else { return .handled }
             return run(action)
+        }
+        // Another bar or a clip picked, or the bar gone: its panel closes.
+        .onChange(of: session.selectedMark) { _, mark in
+            if menuMark != nil, menuMark != mark { menuMark = nil }
         }
         .onChange(of: tool) {
             automationSelection = nil
@@ -755,7 +771,7 @@ struct TimelinePanel: View {
             let start = snapMarkStart(layout.beat(p.x) - grab, length: length, layout)
             let now = session.moveMark(ref, from: start, to: start + length) ?? ref
             self.drag = .markMove(ref: now, grab: grab, length: length, started: true)
-        case .emptyLane, .nothing:
+        case .markMenu, .emptyLane, .nothing:
             break
         }
     }
@@ -790,6 +806,10 @@ struct TimelinePanel: View {
         case .newMark:
             if let range = draftMark { session.addMark(from: range.lowerBound, to: range.upperBound) }
             draftMark = nil
+        case .markMenu(let ref, let opens):
+            if hypot(value.translation.width, value.translation.height) < 8 {
+                menuMark = opens ? ref : nil
+            }
         default:
             break
         }
@@ -849,7 +869,8 @@ struct TimelinePanel: View {
     // MARK: - Transition bars
 
     /// A press in the transition strip: on a bar it picks it and holds an
-    /// end or the whole; in empty strip it starts drawing a new one.
+    /// end or the whole, or opens its panel; in empty strip it starts drawing
+    /// a new one.
     private func beginMark(at p: CGPoint, _ layout: TimelineLayout, _ snapshot: TimelineSnapshot) -> DragState {
         guard let mark = markHit(at: p, layout, snapshot) else {
             session.selectedMark = nil
@@ -857,6 +878,10 @@ struct TimelinePanel: View {
         }
         session.selection = []
         session.selectedMark = mark.ref
+        if layout.menuButton(for: mark)?.contains(p) == true {
+            let justClosed = menuClosed.map { $0.ref == mark.ref && Date().timeIntervalSince($0.time) < 0.3 } ?? false
+            return .markMenu(ref: mark.ref, opens: menuMark != mark.ref && !justClosed)
+        }
         guard !mark.locked else { return .nothing }
         let rect = layout.rect(for: mark)
         let edge = min(6, rect.width / 4)
@@ -871,6 +896,47 @@ struct TimelinePanel: View {
         snapshot.marks
             .filter { layout.rect(for: $0).insetBy(dx: -3, dy: -3).contains(p) }
             .min { $0.end - $0.start < $1.end - $1.start }
+    }
+
+    /// What the panels of the bars hang on, where the ⌄ buttons are drawn:
+    /// the button's light under the pointer, and the button for VoiceOver.
+    /// The clicks are the canvas's own (beginMark).
+    private func markMenus(_ layout: TimelineLayout, _ snapshot: TimelineSnapshot) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(snapshot.marks.filter { $0.ref == menuMark || layout.visibleRect(for: $0).width > 0 }, id: \.ref) { mark in
+                let ref = mark.ref
+                let button = layout.menuButton(for: mark)
+                let box = button ?? layout.visibleRect(for: mark)
+                let lit = button != nil && (menuMark == ref || hoveredMenu == ref)
+                RoundedRectangle(cornerRadius: 5)
+                    .fill(Color.primary.opacity(lit ? 0.22 : 0))
+                    .frame(width: max(box.width, 1), height: box.height)
+                    .allowsHitTesting(false)
+                    .accessibilityElement()
+                    .accessibilityLabel("Transition \(mark.title)")
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { openMenu(ref) }
+                    .popover(isPresented: menuShown(ref), arrowEdge: .bottom) {
+                        TransitionPanel(session: session, ref: ref) { menuMark = nil }
+                    }
+                    // Undone with its panel open: not open again with a redo.
+                    .onDisappear { if menuMark == ref { menuMark = nil } }
+                    .offset(x: box.minX, y: box.minY)
+            }
+        }
+    }
+
+    private func menuShown(_ ref: MarkRef) -> Binding<Bool> {
+        Binding(get: { menuMark == ref }, set: { shown in
+            guard !shown, menuMark == ref else { return }
+            menuMark = nil
+            menuClosed = (ref, Date())
+        })
+    }
+
+    private func openMenu(_ ref: MarkRef) {
+        pick(ref)
+        menuMark = ref
     }
 
     /// How near, in pixels, an end of a bar has to come to stick.
@@ -912,9 +978,10 @@ struct TimelinePanel: View {
         }
     }
 
-    /// What a right-click offers: the transition bar under the pointer, or
-    /// the clip - in an expanded lane the stem - under it: mute, the
-    /// automation drawn on it kind by kind, its transition, and its stems.
+    /// What a right-click on a clip offers - in an expanded lane on the stem
+    /// under it: mute, the automation drawn on it kind by kind, its
+    /// transition, and its stems. On a transition bar it opens the bar's
+    /// panel instead (`pickForMenu`).
     /// Separating its song is asked for here, or by a click in its stem
     /// rows, never done by expanding a lane.
     ///
@@ -922,9 +989,7 @@ struct TimelinePanel: View {
     /// here does again, so the keys shown beside the items do the same.
     @ViewBuilder
     private var canvasMenu: some View {
-        if hoveredMark != nil {
-            markMenu
-        } else if let id = hoveredClip, let clip = session.document.clips.first(where: { $0.id == id }) {
+        if hoveredMark == nil, let id = hoveredClip, let clip = session.document.clips.first(where: { $0.id == id }) {
             let ids = menuClips(id)
             let part = ids.count == 1 ? hoveredPart : nil
             let muted = part.map { clip.parts[$0].muted } ?? clip.muted
@@ -1000,33 +1065,23 @@ struct TimelinePanel: View {
     /// What is under it comes from where it is, not from the last movement
     /// reported: none is while a menu is open or the content scrolls away
     /// under the pointer, and the menu would delete from the clip before.
-    private func pickForMenu(_ event: NSEvent) {
-        guard let canvas = wheel.canvas, event.window === canvas.window else { return }
+    ///
+    /// On a transition bar it opens the bar's panel. True when it did: the
+    /// click is used up, and no menu is to look for something to show.
+    private func pickForMenu(_ event: NSEvent) -> Bool {
+        guard let canvas = wheel.canvas, event.window === canvas.window else { return false }
         let point = canvas.convert(event.locationInWindow, from: nil)
-        guard canvas.bounds.contains(point) else { return }
+        guard canvas.bounds.contains(point) else { return false }
         wheel.look?(point)
-        guard hoveredMark == nil, let id = hoveredClip else { return }
+        if let ref = hoveredMark {
+            focused = true
+            openMenu(ref)
+            return true
+        }
+        guard let id = hoveredClip else { return false }
         pickClip(id, hoveredPart)
         focused = true
-    }
-
-    /// Right-click on a bar: write another style there, or delete it.
-    @ViewBuilder
-    private var markMenu: some View {
-        if let ref = hoveredMark {
-            ForEach(TransitionStyle.allCases) { style in
-                Button(style.title) {
-                    pick(ref)
-                    session.autoCrossfade(style)
-                }
-            }
-            Divider()
-            Button("Delete Transition") {
-                pick(ref)
-                session.removeSelectedMark()
-            }
-            .menuShortcut(.delete)
-        }
+        return false
     }
 
     private func pick(_ ref: MarkRef) {
@@ -1073,6 +1128,7 @@ struct TimelinePanel: View {
         guard drag == nil else { return }
         guard case .active(let p) = phase else {
             hoveredMark = nil
+            hoveredMenu = nil
             hoveredClip = nil
             NSCursor.arrow.set()
             return
@@ -1085,8 +1141,10 @@ struct TimelinePanel: View {
         if hoveredClipMark != clipMark { hoveredClipMark = clipMark }
         let overMark = layout.transitionRect.contains(p) ? markHit(at: p, layout, snapshot) : nil
         if hoveredMark != overMark?.ref { hoveredMark = overMark?.ref }
+        let overMenu = overMark.flatMap { layout.menuButton(for: $0)?.contains(p) == true ? $0.ref : nil }
+        if hoveredMenu != overMenu { hoveredMenu = overMenu }
         if layout.transitionRect.contains(p) {
-            if let mark = overMark, !mark.locked {
+            if let mark = overMark, !mark.locked, overMenu == nil {
                 let rect = layout.rect(for: mark)
                 let edge = min(6, rect.width / 4)
                 if p.x - rect.minX < edge || rect.maxX - p.x < edge {
@@ -1288,8 +1346,7 @@ struct LaneHeaders: View {
         VStack(spacing: 0) {
             Color.clear.frame(height: TimelineLayout.rulerHeight)
             Text("Transitions")
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.secondary)
+                .font(.callout.weight(.semibold))
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 12)
                 .frame(height: TimelineLayout.transitionHeight)

@@ -145,8 +145,13 @@ nonisolated extension MixDocument {
     /// The transition a range belongs to: of those it overlaps, the one it
     /// overlaps most.
     func transition(over start: Double, _ end: Double, grids: GridLookup) -> Transition? {
+        Self.transition(over: start, end, among: transitions(grids))
+    }
+
+    /// The same, of transitions already worked out - for many ranges at once.
+    static func transition(over start: Double, _ end: Double, among transitions: [Transition]) -> Transition? {
         func shared(_ t: Transition) -> Double { min(end, t.end) - max(start, t.start) }
-        return transitions(grids).filter { shared($0) > 1e-6 }.max { shared($0) < shared($1) }
+        return transitions.filter { shared($0) > 1e-6 }.max { shared($0) < shared($1) }
     }
 
     /// Draws a mark over `start…end` (timeline beats, either order) and

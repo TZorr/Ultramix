@@ -164,7 +164,9 @@ unless you ask it to.
   bounce separates what it needs first.
 - **Transition bars** — every transition and beatmix gets a bar in a strip
   under the ruler, like a cycle range in a DAW. Drag its ends or the whole bar
-  and the transition is written again there; right-click for another style;
+  and the transition is written again there; the ⌄ on the bar, or a
+  right-click, opens a panel with every style, which stays open to try one
+  after the other;
   delete it and every point inside its range goes, on every lane. A picked
   bar shows in the inspector: which two records it hands over between, its
   style, its start and end to the beat, and Delete.
