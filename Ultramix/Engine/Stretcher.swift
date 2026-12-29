@@ -17,9 +17,18 @@
 //  Free-running on the 124.5 -> 128 BPM fixture: 5.7 ms rms, 13.2 ms worst.
 //
 //  So the chain restarts on the source's own eighth-note grid. A restart grain
-//  begins exactly where the map puts that eighth note, with no search and a
-//  1.5 ms splice, short enough to leave the attack intact; between restarts
-//  the grains search as usual. Same fixture: 1.5 ms rms, 3.0 ms worst.
+//  begins exactly where the map puts its source, with no search and a 1.5 ms
+//  splice; between restarts the grains search as usual. Same fixture: no
+//  attack more than 0.5 ms off.
+//
+//  The restart is made `restartLead` before the eighth note, not on it. A
+//  grid is right to a few milliseconds, and a kick that sits just before its
+//  line would have the splice in its attack: played faster, part of the
+//  attack is skipped and the kick sounds hollow; played slower, it is heard
+//  twice. Over 17 house records at +3 %, 25 % of the kicks lost part of their
+//  attack to a restart on the line, and fewer than 1 % do 16 ms ahead of it.
+//  The kick then rides 16 ms into its grain at its natural speed, which at
+//  +10 % puts it 1.6 ms late against the map.
 //
 //  Source and output are both 44.1 kHz and a grain starts on a whole source
 //  frame, so a grain is a straight copy. At a ratio of exactly 1 the grains
@@ -142,11 +151,13 @@ nonisolated final class Stretcher {
     static let hop = 2048
     /// Cross-fade between searched grains.
     static let fade = 256
-    /// Cross-fade into a restart grain: short, because a transient sits
-    /// right there and a long fade would soften it.
+    /// Cross-fade into a restart grain: short, because a transient may sit
+    /// close by and a long fade would soften it.
     static let restartFade = 64
     /// Restart grid, in source beats: eighth notes.
     static let restartBeats = 0.5
+    /// How far before the eighth note the restart is made: 16 ms, in frames.
+    static let restartLead = 706
     static let searchRadius = 512
     /// Length of waveform compared when looking for a splice point.
     static let windowLength = 1024
@@ -202,9 +213,9 @@ nonisolated final class Stretcher {
             let restart = restartIndex(containing: n, segment, tempo)
             let restartFrame = frame(ofRestart: restart, segment, tempo)
             let nextRestart = frame(ofRestart: restart + 1, segment, tempo)
-            let index = (n - restartFrame) / Self.hop
-            let grainFrame = restartFrame + index * Self.hop
-            let grainEnd = min(grainFrame + Self.hop, nextRestart)
+            let index = Self.grainIndex(at: n - restartFrame)
+            let grainFrame = restartFrame + Self.grainOffset(index)
+            let grainEnd = min(grainFrame + Self.grainLength(index), nextRestart)
             let chunkEnd = min(end, grainEnd)
 
             // The grain before this one, and where it would have carried on.
@@ -212,12 +223,12 @@ nonisolated final class Stretcher {
             let previousLength: Int
             if index > 0 {
                 previousKey = GrainKey(restart: restart, index: index - 1)
-                previousLength = Self.hop
+                previousLength = Self.grainLength(index - 1)
             } else {
                 let previousFrame = frame(ofRestart: restart - 1, segment, tempo)
-                let last = max(0, (restartFrame - previousFrame - 1) / Self.hop)
+                let last = Self.grainIndex(at: max(0, restartFrame - previousFrame - 1))
                 previousKey = GrainKey(restart: restart - 1, index: last)
-                previousLength = restartFrame - (previousFrame + last * Self.hop)
+                previousLength = restartFrame - (previousFrame + Self.grainOffset(last))
             }
             let continuation = start(of: previousKey, segment, tempo, &memo) + previousLength
             let current = start(of: GrainKey(restart: restart, index: index), segment, tempo, &memo)
@@ -274,15 +285,27 @@ nonisolated final class Stretcher {
 
     // MARK: - The restart grid
 
-    /// Timeline frame of restart point `k`: the k-th eighth note of the
-    /// source's grid, counted from its first downbeat's phase.
+    /// Frames a grain plays. The first after a restart is longer by the
+    /// lead, so the first searched splice stays a full hop behind the
+    /// gridline - further from the kick, not nearer.
+    static func grainLength(_ index: Int) -> Int { index == 0 ? hop + restartLead : hop }
+
+    /// Frames from the restart to the start of its grain `index`.
+    static func grainOffset(_ index: Int) -> Int { index == 0 ? 0 : index * hop + restartLead }
+
+    /// The grain playing `offset` frames after its restart.
+    static func grainIndex(at offset: Int) -> Int { max(0, offset - restartLead) / hop }
+
+    /// Timeline frame of restart point `k`: `restartLead` before the k-th
+    /// eighth note of the source's grid, counted from its first downbeat's
+    /// phase.
     func frame(ofRestart k: Int, _ segment: RenderSegment, _ tempo: TempoMap) -> Int {
         Self.frame(ofRestart: k, segment, tempo)
     }
 
     static func frame(ofRestart k: Int, _ segment: RenderSegment, _ tempo: TempoMap) -> Int {
         let beat = segment.gridPhase + Double(k) * restartBeats
-        return Int((tempo.seconds(atBeat: beat) * AudioFrames.sampleRate).rounded(.up))
+        return Int((tempo.seconds(atBeat: beat) * AudioFrames.sampleRate).rounded(.up)) - restartLead
     }
 
     private func restartIndex(containing n: Int, _ segment: RenderSegment, _ tempo: TempoMap) -> Int {
@@ -306,14 +329,14 @@ nonisolated final class Stretcher {
             return s
         }
         if let previous = memo.lookup(GrainKey(restart: key.restart, index: key.index - 1)) {
-            let s = next(after: previous, grainFrame: restartFrame + key.index * Self.hop, segment, tempo)
+            let s = next(after: previous, index: key.index, restartFrame: restartFrame, segment, tempo)
             memo.remember(key, s)
             return s
         }
         // Cold: walk from the restart.
         var s = nominal(restartFrame, segment, tempo)
         for i in 1...key.index {
-            let following = next(after: s, grainFrame: restartFrame + i * Self.hop, segment, tempo)
+            let following = next(after: s, index: i, restartFrame: restartFrame, segment, tempo)
             if i == key.index { memo.remember(GrainKey(restart: key.restart, index: i - 1), s) }
             s = following
         }
@@ -325,8 +348,11 @@ nonisolated final class Stretcher {
         Int(segment.nominalSourceFrame(atTimelineFrame: timelineFrame, tempo: tempo).rounded())
     }
 
-    private func next(after previous: Int, grainFrame: Int, _ segment: RenderSegment, _ tempo: TempoMap) -> Int {
-        let continuation = previous + Self.hop
+    /// Where grain `index` starts, given where the one before it did.
+    private func next(after previous: Int, index: Int, restartFrame: Int,
+                      _ segment: RenderSegment, _ tempo: TempoMap) -> Int {
+        let continuation = previous + Self.grainLength(index - 1)
+        let grainFrame = restartFrame + Self.grainOffset(index)
         let exact = segment.nominalSourceFrame(atTimelineFrame: grainFrame, tempo: tempo)
         // Within three quarters of a frame of simply carrying on: carry on.
         // (Not half a frame - rounding the map's position at the restart can

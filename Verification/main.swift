@@ -2000,6 +2000,45 @@ section("stretcher: kicks stay on the grid through 124.5 → 128") {
     _ = lookup
 }
 
+section("stretcher: a kick just before its gridline keeps its attack") {
+    // The grid laid `early` ms behind the kicks. Away from the splices the
+    // output is a copy of the source, so an attack that was neither cut nor
+    // played twice is found in it exactly once. Slower than its own tempo
+    // the grain before the restart runs ahead of the map, so there a kick
+    // 12 ms early is still within its reach and may be heard twice.
+    for playBPM in [120.0, 126, 128, 134] {
+        for early in playBPM < 124.5 ? [0.0, 4, 8] : [0.0, 4, 8, 12] {
+            let (plan, _, _) = singleClipPlan(engineTrack, bpm: 124.5, firstBeat: 0.731 + early / 1000, playBPM: playBPM)
+            let segment = plan.segments[0]
+            let count = segment.endFrame - segment.startFrame
+            let out = renderStretch(plan, from: segment.startFrame, count: count)
+            var kicks = 0, whole = 0, twice = 0
+            var worst = 0.0
+            for k in 4..<(40 * 4 - 4) {
+                let attack = Int((0.731 + Double(k) * 60 / 124.5) * AudioFrames.sampleRate) + 4
+                let beat = segment.fileStartBeat + Double(attack) / AudioFrames.sampleRate * segment.sourceBPM / 60
+                let near = Int(plan.tempo.seconds(atBeat: beat) * AudioFrames.sampleRate) - segment.startFrame
+                func copies(_ from: Int, _ length: Int) -> [Int] {
+                    (near - 1200...near + 1200).filter { n in
+                        (0..<length).allSatisfy { out[n + $0] == engineTrack.samples[2 * (attack + from + $0)] }
+                    }
+                }
+                kicks += 1
+                if let n = copies(0, 176).first {
+                    whole += 1
+                    worst = max(worst, abs(Double(n - near)) / AudioFrames.sampleRate * 1000)
+                }
+                if copies(60, 44).count > 1 { twice += 1 }
+            }
+            print(String(format: "     %.0f BPM, kicks %2.0f ms early: %d of %d attacks whole, %d twice, at most %.2f ms off",
+                         playBPM, early, whole, kicks, twice, worst))
+            check(whole == kicks, "\(kicks - whole) attacks cut at \(playBPM) BPM, \(early) ms early")
+            check(twice == 0, "\(twice) attacks played twice at \(playBPM) BPM, \(early) ms early")
+            check(worst < 2, "an attack \(worst) ms off at \(playBPM) BPM, \(early) ms early")
+        }
+    }
+}
+
 section("stretcher: the memo is only an accelerator") {
     // A ramp from 124.5 to 131 across the clip: every grain searched.
     let (plan, _, _) = singleClipPlan(engineTrack, bpm: 124.5, firstBeat: 0.731) { doc in
@@ -3810,10 +3849,12 @@ section("live: the mix renders exactly as before live mode existed") {
     let (doc, lookup, _) = liveChain()
     let plan = RenderPlan(document: doc, grids: lookup, audio: { _ in engineTrack }, generation: 0)
     // Measured before any live code was written: the mix path must not
-    // have moved by a single bit.
+    // have moved by a single bit. Measured again when the stretcher's
+    // restarts moved ahead of the gridline; with `restartLead` at 0 it
+    // still gives the first value, bd7fdb512d83c885.
     let sum = checksum(renderMix(plan, from: 0, count: plan.endFrame))
     check(plan.endFrame == 9_214_273, "length \(plan.endFrame)")
-    check(sum == 0xbd7f_db51_2d83_c885, "checksum \(String(sum, radix: 16))")
+    check(sum == 0xb7b8_a905_4562_b12f, "checksum \(String(sum, radix: 16))")
 }
 
 section("live: a tempo map with an origin") {
